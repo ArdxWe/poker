@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createFileClubStore } from './src/server/fileStore'
-import { handleClubRequest } from './src/server/ledger'
+import { handleClubApiRequest } from './src/server/ledger'
 
 function clubApi(): Plugin {
   const store = createFileClubStore(resolve('.data/clubs.json'))
@@ -20,7 +20,7 @@ function clubApi(): Plugin {
         req.on('end', () => {
           const raw = Buffer.concat(chunks).toString('utf8')
           const body: unknown = raw ? JSON.parse(raw) : null
-          handleClubRequest(store, body)
+          handleClubApiRequest(store, body)
             .then((result) => {
               res.setHeader('content-type', 'application/json')
               res.end(JSON.stringify(result))

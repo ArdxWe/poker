@@ -2,7 +2,8 @@ import { browserClubs, type ClubRecord } from './clubs'
 import { CloudOfflineError, type ClientCreateResult, type ClubClient, type WriteResult } from './cloud'
 import type { Game } from './ledger'
 import { loadClub, saveClub, saveCloudCache } from './storage'
-import type { ClubResponse } from './server/ledger'
+import type { ClubResponse, CreateShareResponse, ReadClubShareResponse, ReadGameShareResponse } from './server/ledger'
+import type { ClubShareSnapshot, GameShareSnapshot } from './share'
 
 const TOKEN_KEY = 'felt.server.token.v1'
 const ISSUED_KEY = 'felt.server.issued.v1'
@@ -137,7 +138,7 @@ function rememberClub(club: ClubRecord): ClubRecord {
   return club
 }
 
-async function post(body: unknown): Promise<ClubResponse> {
+async function post<Result = ClubResponse>(body: unknown): Promise<Result> {
   let response: Response
   try {
     response = await fetch('/api/club', {
@@ -149,7 +150,26 @@ async function post(body: unknown): Promise<ClubResponse> {
     throw new CloudOfflineError()
   }
   if (!response.ok) throw new CloudOfflineError()
-  return response.json() as Promise<ClubResponse>
+  return response.json() as Promise<Result>
+}
+
+export type CreateShareInput = { op: 'shareGame'; gameId: string } | { op: 'shareClub' }
+
+export async function createShortShare(input: CreateShareInput): Promise<string | null> {
+  const token = readToken()
+  if (!token) return null
+  const result = await post<CreateShareResponse>({ ...input, token })
+  return result.ok ? result.shareId : null
+}
+
+export async function readShortGameShare(shareId: string): Promise<GameShareSnapshot | null> {
+  const result = await post<ReadGameShareResponse>({ op: 'readGameShare', shareId })
+  return result.ok ? { game: result.game, clubName: result.clubName } : null
+}
+
+export async function readShortClubShare(shareId: string): Promise<ClubShareSnapshot | null> {
+  const result = await post<ReadClubShareResponse>({ op: 'readClubShare', shareId })
+  return result.ok ? { games: result.games, clubName: result.clubName } : null
 }
 
 function asClub(club: ClubResponse & { ok: true }): ClubRecord {

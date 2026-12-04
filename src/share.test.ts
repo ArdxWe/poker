@@ -4,12 +4,15 @@ import type { Game } from './ledger.ts'
 import {
   buildClubShareUrl,
   buildShareUrl,
+  buildShortShareUrl,
   decodeClubShare,
   decodeGameShare,
+  decodeGameShareSnapshot,
   encodeClubShare,
   encodeGameShare,
   readClubTokenFromLocation,
   readShareTokenFromLocation,
+  readShortShareFromLocation,
 } from './share.ts'
 
 const sample: Game = {
@@ -36,12 +39,39 @@ test('a share url puts the token in the hash', () => {
   assert.deepEqual(decodeGameShare(token), sample)
 })
 
+test('an inline game share can carry its club name and still decode as a game', () => {
+  const url = new URL(buildShareUrl({ ...sample, clubName: 'River House' }, 'https://example.com', '/'))
+  const token = readShareTokenFromLocation(url)
+  assert.ok(token)
+  assert.deepEqual(decodeGameShareSnapshot(token), { game: sample, clubName: 'River House' })
+  assert.deepEqual(decodeGameShare(token), sample)
+  assert.deepEqual(decodeGameShareSnapshot(encodeGameShare(sample)), { game: sample })
+})
+
 test('share tokens are read from the location hash', () => {
   const token = encodeGameShare(sample)
   assert.equal(readShareTokenFromLocation({ hash: `#g=${token}` }), token)
   assert.equal(readShareTokenFromLocation({ hash: '' }), null)
   assert.equal(decodeGameShare('!!!'), null)
   assert.equal(readShareTokenFromLocation({ hash: '#c=club' }), null)
+})
+
+test('a short game URL carries only a share ID', () => {
+  const shareId = 'Abcd1234abcd_-90'
+  const url = new URL(buildShortShareUrl('game', shareId, 'https://example.com', '/'))
+  assert.equal(url.href, `https://example.com/#s=${shareId}`)
+  assert.deepEqual(readShortShareFromLocation(url), { kind: 'game', shareId })
+  assert.equal(readShareTokenFromLocation(url), null)
+  assert.equal(readShortShareFromLocation({ hash: '#g=old-game' }), null)
+})
+
+test('a short club URL is distinct from a legacy club URL and a short game URL', () => {
+  const shareId = 'Abcd1234abcd_-90'
+  const url = new URL(buildShortShareUrl('club', shareId, 'https://example.com', '/'))
+  assert.equal(url.href, `https://example.com/#cs=${shareId}`)
+  assert.deepEqual(readShortShareFromLocation(url), { kind: 'club', shareId })
+  assert.equal(readClubTokenFromLocation(url), null)
+  assert.equal(readShortShareFromLocation({ hash: '#c=old-club' }), null)
 })
 
 test('a club round-trips through a share token', () => {

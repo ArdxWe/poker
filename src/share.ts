@@ -56,20 +56,54 @@ function parseSharedGame(value: unknown): Game | null {
 
 const GAME_TOKEN_LIMIT = 12000
 const CLUB_TOKEN_LIMIT = 60000
+export const SHARE_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/
+export type ShareKind = 'game' | 'club'
+type ShareContext = { clubName?: string }
+export type GameShareSnapshot = ShareContext & { game: Game }
+export type ClubShareSnapshot = ShareContext & { games: Game[] }
+
+function readShareContext(value: unknown): ShareContext {
+  const name = (value as { clubName?: unknown } | null)?.clubName
+  const clubName = typeof name === 'string' ? name.trim() : ''
+  return clubName ? { clubName } : {}
+}
+
+export function readGameShareSnapshot(value: unknown): GameShareSnapshot | null {
+  const game = parseSharedGame(value)
+  return game ? { game, ...readShareContext(value) } : null
+}
+
+export function readClubShareSnapshot(value: unknown): ClubShareSnapshot | null {
+  const entries = Array.isArray(value) ? value : (value as { games?: unknown } | null)?.games
+  if (!Array.isArray(entries)) return null
+  const games = entries.flatMap((entry) => {
+    const game = parseSharedGame(entry)
+    return game ? [game] : []
+  })
+  return games.length > 0 ? { games, ...readShareContext(value) } : null
+}
+
+export function newShareId(): string {
+  return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(12)))
+}
 
 export function encodeGameShare(game: Game): string {
   const json = JSON.stringify(game)
   return bytesToBase64Url(new TextEncoder().encode(json))
 }
 
-export function decodeGameShare(token: string): Game | null {
+export function decodeGameShareSnapshot(token: string): GameShareSnapshot | null {
   try {
     if (!token || token.length > GAME_TOKEN_LIMIT) return null
     const json = new TextDecoder().decode(base64UrlToBytes(token))
-    return parseSharedGame(JSON.parse(json))
+    return readGameShareSnapshot(JSON.parse(json))
   } catch {
     return null
   }
+}
+
+export function decodeGameShare(token: string): Game | null {
+  return decodeGameShareSnapshot(token)?.game ?? null
 }
 
 export function encodeClubShare(games: readonly Game[]): string {
@@ -77,20 +111,18 @@ export function encodeClubShare(games: readonly Game[]): string {
   return bytesToBase64Url(new TextEncoder().encode(json))
 }
 
-export function decodeClubShare(token: string): Game[] | null {
+export function decodeClubShareSnapshot(token: string): ClubShareSnapshot | null {
   try {
     if (!token || token.length > CLUB_TOKEN_LIMIT) return null
     const json = new TextDecoder().decode(base64UrlToBytes(token))
-    const parsed: unknown = JSON.parse(json)
-    if (!Array.isArray(parsed)) return null
-    const games = parsed.flatMap((game) => {
-      const normalized = parseSharedGame(game)
-      return normalized ? [normalized] : []
-    })
-    return games.length > 0 ? games : null
+    return readClubShareSnapshot(JSON.parse(json))
   } catch {
     return null
   }
+}
+
+export function decodeClubShare(token: string): Game[] | null {
+  return decodeClubShareSnapshot(token)?.games ?? null
 }
 
 function hashParams(locationLike: Pick<Location, 'hash'>): URLSearchParams | null {
@@ -113,8 +145,33 @@ export function readClubTokenFromLocation(locationLike: Pick<Location, 'hash'> =
   return token && token.length > 0 ? token : null
 }
 
-export function buildShareUrl(game: Game, origin = window.location.origin, pathname = window.location.pathname): string {
+export function readShortShareFromLocation(
+  locationLike: Pick<Location, 'hash'> = window.location,
+): { kind: ShareKind; shareId: string } | null {
+  const params = hashParams(locationLike)
+  if (!params) return null
+  const clubId = params.get('cs')
+  if (clubId) return { kind: 'club', shareId: clubId }
+  if (params.has('c')) return null
+  const gameId = params.get('s')
+  return gameId ? { kind: 'game', shareId: gameId } : null
+}
+
+export function buildShareUrl(
+  game: Game & ShareContext,
+  origin = window.location.origin,
+  pathname = window.location.pathname,
+): string {
   return `${origin}${pathname}#g=${encodeGameShare(game)}`
+}
+
+export function buildShortShareUrl(
+  kind: ShareKind,
+  shareId: string,
+  origin = window.location.origin,
+  pathname = window.location.pathname,
+): string {
+  return `${origin}${pathname}#${kind === 'club' ? 'cs' : 's'}=${shareId}`
 }
 
 export function buildClubShareUrl(

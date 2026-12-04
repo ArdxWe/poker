@@ -1,5 +1,14 @@
 import { digestSecret } from '../clubs.ts'
 import type { Game } from '../ledger.ts'
+import {
+  SHARE_ID_PATTERN,
+  newShareId,
+  readClubShareSnapshot,
+  readGameShareSnapshot,
+  type ClubShareSnapshot,
+  type GameShareSnapshot,
+  type ShareKind,
+} from '../share.ts'
 import { readStoredGame } from '../storage.ts'
 
 export type ClubStore = {
@@ -25,6 +34,12 @@ export type ClubResponse =
   | { ok: true; token: string; club: ClubRow }
   | { ok: false; reason: 'empty' | 'same' | 'name' | 'read' | 'write' | 'denied' | 'missing' | 'failed' }
 
+type ClubFailure = Extract<ClubResponse, { ok: false }>
+export type CreateShareResponse = { ok: true; shareId: string } | ClubFailure
+export type ReadGameShareResponse = ({ ok: true } & GameShareSnapshot) | ClubFailure
+export type ReadClubShareResponse = ({ ok: true } & ClubShareSnapshot) | ClubFailure
+export const SHARE_PREFIX = 'share/'
+
 function byNewest(games: readonly Game[]): Game[] {
   return [...games].sort((left, right) => right.playedAt.localeCompare(left.playedAt))
 }
@@ -43,30 +58,25 @@ async function token(): Promise<string> {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-async function loadClub(store: ClubStore, readHash: string): Promise<ClubRow | null> {
-  const raw = await store.get(`club/${readHash}`)
+async function readJson(store: ClubStore, key: string): Promise<unknown> {
+  const raw = await store.get(key)
   if (!raw) return null
-  let parsed: unknown
   try {
-    parsed = JSON.parse(raw)
+    return JSON.parse(raw) as unknown
   } catch {
     return null
   }
+}
+
+async function loadGame(store: ClubStore, key: string): Promise<Game | null> {
+  return readStoredGame(await readJson(store, key))
+}
+
+async function loadClubDetails(store: ClubStore, readHash: string): Promise<Omit<ClubRow, 'games'> | null> {
+  const parsed = await readJson(store, `club/${readHash}`)
   if (!parsed || typeof parsed !== 'object') return null
   const record = parsed as { id?: unknown; name?: unknown; nameKey?: unknown; readHash?: unknown; writeHash?: unknown }
   if (typeof record.name !== 'string' || record.readHash !== readHash || typeof record.writeHash !== 'string') return null
-  const keys = await store.list(`game/${readHash}/`)
-  const games: Game[] = []
-  for (const key of keys) {
-    const gameRaw = await store.get(key)
-    if (!gameRaw) continue
-    try {
-      const game = readStoredGame(JSON.parse(gameRaw))
-      if (game) games.push(game)
-    } catch {
-      continue
-    }
-  }
   return {
     id: typeof record.id === 'string' ? record.id : readHash,
     name: record.name,
@@ -75,8 +85,19 @@ async function loadClub(store: ClubStore, readHash: string): Promise<ClubRow | n
     writeHash: record.writeHash,
     readerId: '',
     writerId: '',
-    games: byNewest(games),
   }
+}
+
+async function loadClub(store: ClubStore, readHash: string): Promise<ClubRow | null> {
+  const details = await loadClubDetails(store, readHash)
+  if (!details) return null
+  const keys = await store.list(`game/${readHash}/`)
+  const games: Game[] = []
+  for (const key of keys) {
+    const game = await loadGame(store, key)
+    if (game) games.push(game)
+  }
+  return { ...details, games: byNewest(games) }
 }
 
 async function openSession(store: ClubStore, readHash: string): Promise<ClubResponse> {
@@ -87,11 +108,73 @@ async function openSession(store: ClubStore, readHash: string): Promise<ClubResp
   return { ok: true, token: session, club }
 }
 
-async function sessionClub(store: ClubStore, session: unknown): Promise<ClubRow | null> {
+async function sessionReadHash(store: ClubStore, session: unknown): Promise<string | null> {
   if (typeof session !== 'string' || !session) return null
-  const readHash = await store.get(`session/${session}`)
-  if (!readHash) return null
-  return loadClub(store, readHash)
+  return store.get(`session/${session}`)
+}
+
+async function sessionClub(store: ClubStore, session: unknown): Promise<ClubRow | null> {
+  const readHash = await sessionReadHash(store, session)
+  return readHash ? loadClub(store, readHash) : null
+}
+
+async function saveShare(
+  store: ClubStore,
+  kind: ShareKind,
+  snapshot: (Game & { clubName: string }) | ClubShareSnapshot,
+): Promise<CreateShareResponse> {
+  const shareId = newShareId()
+  const stored = await store.setNew(`${SHARE_PREFIX}${kind}/${shareId}`, JSON.stringify(snapshot))
+  return stored ? { ok: true, shareId } : { ok: false, reason: 'failed' }
+}
+
+async function readShare(store: ClubStore, kind: ShareKind, shareId: unknown): Promise<unknown> {
+  if (typeof shareId !== 'string' || !SHARE_ID_PATTERN.test(shareId)) return null
+  return readJson(store, `${SHARE_PREFIX}${kind}/${shareId}`)
+}
+
+async function createGameShare(store: ClubStore, session: unknown, gameId: unknown): Promise<CreateShareResponse> {
+  const readHash = await sessionReadHash(store, session)
+  if (!readHash) return { ok: false, reason: 'denied' }
+  if (typeof gameId !== 'string' || !gameId) return { ok: false, reason: 'missing' }
+  const [game, club] = await Promise.all([
+    loadGame(store, `game/${readHash}/${gameId}`),
+    loadClubDetails(store, readHash),
+  ])
+  if (!club || !game || game.id !== gameId) return { ok: false, reason: 'missing' }
+
+  return saveShare(store, 'game', { ...game, clubName: club.name })
+}
+
+async function createClubShare(store: ClubStore, session: unknown): Promise<CreateShareResponse> {
+  const club = await sessionClub(store, session)
+  if (!club) return { ok: false, reason: 'denied' }
+  if (club.games.length === 0) return { ok: false, reason: 'empty' }
+  return saveShare(store, 'club', { games: club.games, clubName: club.name })
+}
+
+async function readGameShare(store: ClubStore, shareId: unknown): Promise<ReadGameShareResponse> {
+  const snapshot = readGameShareSnapshot(await readShare(store, 'game', shareId))
+  return snapshot ? { ok: true, ...snapshot } : { ok: false, reason: 'missing' }
+}
+
+async function readClubShare(store: ClubStore, shareId: unknown): Promise<ReadClubShareResponse> {
+  const snapshot = readClubShareSnapshot(await readShare(store, 'club', shareId))
+  return snapshot ? { ok: true, ...snapshot } : { ok: false, reason: 'missing' }
+}
+
+export async function handleClubApiRequest(
+  store: ClubStore,
+  body: unknown,
+): Promise<ClubResponse | CreateShareResponse | ReadGameShareResponse | ReadClubShareResponse> {
+  if (body && typeof body === 'object') {
+    const request = body as { op?: unknown; token?: unknown; gameId?: unknown; shareId?: unknown }
+    if (request.op === 'shareGame') return createGameShare(store, request.token, request.gameId)
+    if (request.op === 'readGameShare') return readGameShare(store, request.shareId)
+    if (request.op === 'shareClub') return createClubShare(store, request.token)
+    if (request.op === 'readClubShare') return readClubShare(store, request.shareId)
+  }
+  return handleClubRequest(store, body)
 }
 
 export async function handleClubRequest(store: ClubStore, body: unknown): Promise<ClubResponse> {

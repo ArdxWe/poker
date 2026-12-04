@@ -1,5 +1,5 @@
 import { getStore } from '@netlify/blobs'
-import { handleClubRequest, type ClubStore } from '../../src/server/ledger.ts'
+import { SHARE_PREFIX, handleClubApiRequest, type ClubStore } from '../../src/server/ledger.ts'
 
 export default async (request: Request) => {
   if (request.method !== 'POST') {
@@ -8,7 +8,8 @@ export default async (request: Request) => {
   const blobs = getStore('clubs')
   const store: ClubStore = {
     async get(key) {
-      return (await blobs.get(key)) ?? null
+      const consistency = key.startsWith(SHARE_PREFIX) ? 'strong' : undefined
+      return (await blobs.get(key, { type: 'text', consistency })) ?? null
     },
     async setNew(key, value) {
       const result = await blobs.set(key, value, { onlyIfNew: true })
@@ -29,7 +30,7 @@ export default async (request: Request) => {
     },
   }
   try {
-    const result = await handleClubRequest(store, await request.json())
+    const result = await handleClubApiRequest(store, await request.json())
     return Response.json(result)
   } catch {
     return Response.json({ ok: false, reason: 'failed' }, { status: 500 })

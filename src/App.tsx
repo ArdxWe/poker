@@ -16,11 +16,16 @@ import {
 import {
   buildClubShareUrl,
   buildShareUrl,
+  buildShortShareUrl,
   clearShareHash,
-  decodeClubShare,
-  decodeGameShare,
+  decodeClubShareSnapshot,
+  decodeGameShareSnapshot,
   readClubTokenFromLocation,
   readShareTokenFromLocation,
+  readShortShareFromLocation,
+  type ClubShareSnapshot,
+  type GameShareSnapshot,
+  type ShareKind,
 } from './share'
 import { generatePassword, type ClubRecord } from './clubs'
 import { CloudOfflineError } from './cloud'
@@ -29,9 +34,13 @@ import {
   clearPendingPassword,
   clubGeneration,
   createBrowserClubClient,
+  createShortShare,
   legacyClubName,
   legacyGames,
   pendingPassword,
+  readShortClubShare,
+  readShortGameShare,
+  type CreateShareInput,
 } from './serverClient'
 import { loadSession, saveSession } from './storage'
 
@@ -57,27 +66,62 @@ function PlayedAt({ playedAt }: { playedAt: string }) {
   )
 }
 
-function readSharedGame(): Game | null {
+type SharedView =
+  | ({ status: 'ready'; kind: 'game' } & GameShareSnapshot)
+  | ({ status: 'ready'; kind: 'club' } & ClubShareSnapshot)
+  | { status: 'loading' | 'missing' | 'offline'; kind: ShareKind; shareId: string }
+
+function readSharedView(): SharedView | null {
+  const shortShare = readShortShareFromLocation()
+  if (shortShare) return { ...shortShare, status: 'loading' }
+  const clubToken = readClubTokenFromLocation()
+  if (clubToken) {
+    const snapshot = decodeClubShareSnapshot(clubToken)
+    return snapshot ? { status: 'ready', kind: 'club', ...snapshot } : null
+  }
   const token = readShareTokenFromLocation()
-  return token ? decodeGameShare(token) : null
+  const snapshot = token ? decodeGameShareSnapshot(token) : null
+  return snapshot ? { status: 'ready', kind: 'game', ...snapshot } : null
 }
 
-function readSharedClub(): Game[] | null {
-  const token = readClubTokenFromLocation()
-  return token ? decodeClubShare(token) : null
+async function loadShortShare(kind: ShareKind, shareId: string): Promise<SharedView> {
+  try {
+    if (kind === 'club') {
+      const snapshot = await readShortClubShare(shareId)
+      if (snapshot) return { status: 'ready', kind, ...snapshot }
+    } else {
+      const snapshot = await readShortGameShare(shareId)
+      if (snapshot) return { status: 'ready', kind, ...snapshot }
+    }
+    return { status: 'missing', kind, shareId }
+  } catch {
+    return { status: 'offline', kind, shareId }
+  }
+}
+
+async function shareLink(input: CreateShareInput, inlineLink: () => string | null): Promise<string> {
+  try {
+    const shareId = await createShortShare(input)
+    if (shareId) return buildShortShareUrl(input.op === 'shareClub' ? 'club' : 'game', shareId)
+  } catch {
+    // A cached snapshot can still be shared while the server is offline.
+  }
+  const url = inlineLink()
+  if (!url) throw new Error('Could not create share link')
+  return url
 }
 
 export function App() {
   const [page, setPage] = useState<'club' | 'game'>('club')
   const [openGameId, setOpenGameId] = useState<string | null>(null)
-  const [sharedGame, setSharedGame] = useState<Game | null>(readSharedGame)
-  const [sharedClub, setSharedClub] = useState<Game[] | null>(readSharedClub)
+  const [sharedView, setSharedView] = useState<SharedView | null>(readSharedView)
   const [openSharedGameId, setOpenSharedGameId] = useState<string | null>(null)
   const [confirmingGameId, setConfirmingGameId] = useState<string | null>(null)
   const [shareFlash, setShareFlash] = useState('')
   const [shareFlashFor, setShareFlashFor] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [session, setSession] = useState<Session>(loadSession)
+  const [oneBuyInDraft, setOneBuyInDraft] = useState<string | null>(null)
   const [opened, setOpened] = useState<ClubRecord | null>(() => clubClient.cached())
   const [booting, setBooting] = useState(() => clubClient.hasSession() && clubClient.cached() === null)
   const [offline, setOffline] = useState(false)
@@ -146,8 +190,8 @@ export function App() {
 
   useEffect(() => {
     function onHashChange() {
-      setSharedGame(readSharedGame())
-      setSharedClub(readSharedClub())
+      clubScroll.current = 0
+      setSharedView(readSharedView())
       setOpenSharedGameId(null)
       setConfirmingGameId(null)
     }
@@ -155,14 +199,25 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
+  useEffect(() => {
+    if (sharedView?.status !== 'loading') return
+    void loadShortShare(sharedView.kind, sharedView.shareId).then((result) => {
+      setSharedView((current) => current === sharedView ? result : current)
+    })
+  }, [sharedView])
+
   useLayoutEffect(() => {
-    const showingGame =
-      sharedGame !== null || openSharedGameId !== null || (sharedClub === null && page === 'club' && openGameId !== null)
-    window.scrollTo(0, showingGame || page === 'game' ? 0 : clubScroll.current)
-  }, [page, openGameId, sharedGame, sharedClub, openSharedGameId])
+    const scrollToTop = sharedView
+      ? sharedView.status !== 'ready' || sharedView.kind === 'game' || openSharedGameId !== null
+      : page === 'game' || openGameId !== null || askingPassword || issued !== null
+    window.scrollTo(0, scrollToTop ? 0 : clubScroll.current)
+  }, [page, openGameId, sharedView, openSharedGameId, askingPassword, issued])
 
   const summary = summarize(session)
   const club = opened?.games ?? []
+  const sharedClub = sharedView?.status === 'ready' && sharedView.kind === 'club' ? sharedView.games : null
+  const sharedGame = sharedView?.status === 'ready' && sharedView.kind === 'game' ? sharedView.game : null
+  const sharedClubName = sharedView?.status === 'ready' ? sharedView.clubName : undefined
   const openGame = club.find((game) => game.id === openGameId) ?? null
   const sharedClubGame = sharedClub?.find((game) => game.id === openSharedGameId) ?? null
   const shownClub = sharedClub ?? club
@@ -170,11 +225,16 @@ export function App() {
   const roster = standings(club).map((row) => row.name)
   const seated = new Set(session.players.map((player) => player.name.trim().toLocaleLowerCase()))
   const availableNames = roster.filter((name) => !seated.has(name.toLocaleLowerCase()))
-  const canRecord = session.players.some((player) => player.name.trim() && player.left !== null)
+  const hasBuyIn = oneBuyInDraft === null
+  const canRecord = hasBuyIn && session.players.some((player) => player.name.trim() && player.left !== null)
 
   function setOneBuyIn(raw: string) {
     const parsed = wholeNumber(Number(raw))
-    if (parsed === null || parsed < 1) return
+    if (parsed === null || parsed < 1) {
+      setOneBuyInDraft(raw)
+      return
+    }
+    setOneBuyInDraft(null)
     setSession((current) => ({ ...current, oneBuyIn: parsed }))
   }
 
@@ -255,7 +315,7 @@ export function App() {
   }
 
   async function recordHand() {
-    if (savingGame.current) return
+    if (!canRecord || savingGame.current) return
     savingGame.current = true
     try {
       const game = recordGame(session, new Date().toISOString(), newId(), gameName)
@@ -314,6 +374,7 @@ export function App() {
         setDoorMessage('No club for that password.')
         return
       }
+      showClubHome()
       setOpened(clubRecord)
       setAskingPassword(false)
       setDoorMessage('')
@@ -366,6 +427,7 @@ export function App() {
         clearLegacyGames()
         setPhoneGames([])
       }
+      showClubHome()
       setOpened(created.club)
       setIssued({ password })
       setAskingPassword(false)
@@ -383,11 +445,18 @@ export function App() {
   function switchClub() {
     setAskingPassword(true)
     setCreating(false)
-    setPage('club')
-    setOpenGameId(null)
     setDoorMessage('')
     setWriteError('')
     setReadPassword('')
+  }
+
+  function showClubHome() {
+    clubScroll.current = 0
+    setPage('club')
+    setOpenGameId(null)
+    setHistoryOpen(false)
+    setConfirmingGameId(null)
+    setShareFlash('')
   }
 
   function leaveDoor() {
@@ -407,8 +476,7 @@ export function App() {
   }
 
   function showClub() {
-    setSharedGame(null)
-    setSharedClub(null)
+    setSharedView(null)
     setOpenSharedGameId(null)
     clearShareHash()
     setShareFlash('')
@@ -419,8 +487,7 @@ export function App() {
   function showNewGame() {
     if (booting || !opened) return
     clubScroll.current = 0
-    setSharedGame(null)
-    setSharedClub(null)
+    setSharedView(null)
     setOpenSharedGameId(null)
     clearShareHash()
     setShareFlash('')
@@ -435,7 +502,7 @@ export function App() {
       setOpenSharedGameId(id)
       return
     }
-    setSharedGame(null)
+    setSharedView(null)
     clearShareHash()
     setShareFlash('')
     setOpenGameId(id)
@@ -448,12 +515,8 @@ export function App() {
   }
 
   function closeSharedView() {
-    setSharedGame(null)
-    setSharedClub(null)
-    setOpenSharedGameId(null)
-    clearShareHash()
-    setShareFlash('')
-    setPage('club')
+    clubScroll.current = 0
+    showClub()
   }
 
   async function copyPassword(value: string) {
@@ -465,14 +528,27 @@ export function App() {
     setCopiedPassword(true)
   }
 
-  async function copyShareLink(url: string, flashFor: string) {
+  async function copyShareLink(url: string | Promise<string>, flashFor: string) {
     setShareFlashFor(flashFor)
+    setShareFlash(typeof url === 'string' ? '' : 'Sharing…')
     try {
-      await navigator.clipboard.writeText(url)
-      setShareFlash('Link copied')
+      if (typeof url === 'string') {
+        await navigator.clipboard.writeText(url)
+      } else if (typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function') {
+        const text = url.then((link) => new Blob([link], { type: 'text/plain' }))
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })])
+      } else {
+        await navigator.clipboard.writeText(await url)
+      }
+      setShareFlash('Copied')
     } catch {
-      window.prompt('Copy this link', url)
-      setShareFlash('Copy the link')
+      const link = await Promise.resolve(url).catch(() => null)
+      if (!link) {
+        setShareFlash('Try again')
+        return
+      }
+      window.prompt('Copy this link', link)
+      setShareFlash('Copy link')
     }
   }
 
@@ -480,87 +556,124 @@ export function App() {
     return shareFlashFor === id && shareFlash ? shareFlash : idle
   }
 
+  function copyGameShare(game: Game, flashFor: string) {
+    const clubName = sharedClub ? sharedClubName : opened?.name
+    const inlineLink = () => buildShareUrl({ ...game, clubName })
+    const url = sharedClub ? inlineLink() : shareLink({ op: 'shareGame', gameId: game.id }, inlineLink)
+    void copyShareLink(url, flashFor)
+  }
+
   function shareOpenGame() {
-    if (!openGame) return
-    void copyShareLink(buildShareUrl(openGame), 'open')
+    if (openGame) copyGameShare(openGame, 'open')
   }
 
   function shareListedGame(game: Game) {
     setConfirmingGameId(null)
-    void copyShareLink(buildShareUrl(game), game.id)
+    copyGameShare(game, game.id)
   }
 
   function shareClub() {
-    const url = buildClubShareUrl(club)
-    if (!url) {
-      setShareFlashFor('club')
-      setShareFlash('Too big')
-      return
-    }
     setConfirmingGameId(null)
-    void copyShareLink(url, 'club')
+    void copyShareLink(shareLink({ op: 'shareClub' }, () => buildClubShareUrl(club)), 'club')
   }
 
-  const viewingGame = sharedClub === null && page === 'club' && openGame !== null
+  const isSharedView = sharedView !== null
+  const showingPassword = !isSharedView && issued !== null
+  const showingDoor = !isSharedView && !showingPassword && askingPassword
+  const viewingGame = !isSharedView && !showingPassword && !showingDoor && page === 'club'
   const displayedGame = sharedGame ?? sharedClubGame ?? (viewingGame ? openGame : null)
-  const isSharedView = sharedGame !== null || sharedClub !== null
+  const gameBuyIns = displayedGame?.players.reduce((total, player) => total + player.buyIns, 0) ?? 0
+  const gameTotal = displayedGame?.players.reduce((total, player) => total + player.net, 0) ?? 0
+  const gameTotalTone = gameTotal > 0 ? 'up' : gameTotal < 0 ? 'down' : 'even'
+  const showClubNav = opened !== null && !booting && !isSharedView && !showingDoor && !showingPassword
+  const canShareClub = showClubNav && page === 'club' && !displayedGame && club.length > 0
 
   return (
     <main className="sheet">
       <div className="frame">
-      <header>
-        <div className="title-block">
-        <h1 className={displayedGame ? (displayedGame.title ? 'dated' : 'dated untitled') : 'home'}>
-          {displayedGame ? (
-            displayedGame.title || <PlayedAt playedAt={displayedGame.playedAt} />
-          ) : askingPassword ? (
-            'Poker club'
-          ) : page === 'game' && !sharedClub ? (
-            'New game'
-          ) : opened && !sharedClub ? (
-            opened.name
-          ) : (
-            'Poker club'
-          )}
-        </h1>
+      <header className="page-header">
+        <div className="page-heading">
+          <div className="page-title">
+            <h1>
+              {displayedGame ? (
+                displayedGame.title || <PlayedAt playedAt={displayedGame.playedAt} />
+              ) : sharedView ? (
+                sharedView.kind === 'club' ? sharedClubName ?? 'Shared club' : 'Shared game'
+              ) : showingPassword ? (
+                'Club password'
+              ) : showingDoor ? (
+                creating ? 'Create a club' : 'Join a club'
+              ) : page === 'game' ? (
+                'New game'
+              ) : (
+                opened?.name ?? 'Poker Club'
+              )}
+            </h1>
+          </div>
         </div>
-        {displayedGame ? (
-          <div className="header-actions">
-            {!isSharedView ? (
-              <button type="button" className="nav-link" onClick={shareOpenGame}>
-                {shareLabel('open', 'Share game')}
+        {showClubNav ? (
+          <div className="page-nav club-nav">
+            <nav className="page-tabs" aria-label="Club navigation">
+              <button type="button" aria-current={page === 'club' ? (displayedGame ? 'location' : 'page') : undefined} onClick={showClub}>
+                My club
               </button>
+              <button type="button" aria-current={page === 'game' ? 'page' : undefined} onClick={showNewGame}>
+                New game
+              </button>
+            </nav>
+            <div className="page-tools">
+              {displayedGame || canShareClub ? (
+                <button
+                  type="button"
+                  className="header-button share-action"
+                  aria-label={displayedGame ? 'Share game' : 'Share club'}
+                  onClick={displayedGame ? shareOpenGame : shareClub}
+                >
+                  {shareLabel(displayedGame ? 'open' : 'club', 'Share')}
+                </button>
+              ) : null}
+              <button type="button" className="header-button" aria-label="Switch club" onClick={switchClub}>
+                Switch<span className="switch-suffix"> club</span>
+              </button>
+            </div>
+          </div>
+        ) : showingDoor ? (
+          <div className="page-nav">
+            <nav className="page-tabs" aria-label="Club access">
+              <button type="button" aria-current={!creating ? 'page' : undefined} onClick={showOpenClub}>
+                Join
+              </button>
+              <button type="button" aria-current={creating ? 'page' : undefined} onClick={showCreateClub}>
+                Create
+              </button>
+            </nav>
+            {opened ? (
+              <button type="button" className="header-button" onClick={leaveDoor}>Cancel</button>
             ) : null}
-            <button
-              type="button"
-              className="nav-link"
-              onClick={sharedClub && !sharedGame ? showSharedClub : isSharedView ? closeSharedView : showClub}
-            >
-              {sharedClub && !sharedGame ? '← Club' : isSharedView ? 'Open app' : '← My club'}
-            </button>
           </div>
-        ) : sharedClub ? (
-          <button type="button" className="nav-link" onClick={closeSharedView}>
-            Open app
-          </button>
-        ) : issued || askingPassword ? null : page === 'game' ? (
-          <button type="button" className="nav-link" onClick={showClub}>
-            My club
-          </button>
-        ) : (
-          <div className="header-actions">
-            <button type="button" className="new-game" onClick={showNewGame}>
-              New game
-            </button>
+        ) : isSharedView ? (
+          <div className="page-nav">
+            {sharedClub ? (
+              <nav className="page-tabs" aria-label="Shared club navigation">
+                <button type="button" aria-current={displayedGame ? 'location' : 'page'} onClick={showSharedClub}>
+                  Overview
+                </button>
+              </nav>
+            ) : sharedGame && sharedClubName ? (
+              <p className="game-club-name">{sharedClubName}</p>
+            ) : null}
+            <button type="button" className="header-button" onClick={closeSharedView}>Open club</button>
           </div>
-        )}
+        ) : null}
       </header>
 
       {displayedGame ? (
         <section className="history">
           <div className="hand-head">
             <span>Name</span>
-            <span>Buy-in</span>
+            <span>
+              Buy-in <small className="hand-cell-note">{formatAmount(displayedGame.oneBuyIn)} each</small>
+            </span>
             <span>Left</span>
             <span>Net</span>
           </div>
@@ -569,7 +682,7 @@ export function App() {
               const tone = player.net > 0 ? 'up' : player.net < 0 ? 'down' : 'even'
               return (
                 <li key={player.name.toLocaleLowerCase()}>
-                  <span className="hand-name">{player.name}</span>
+                  <span className="hand-name" title={player.name}>{player.name}</span>
                   <span className="hand-qty">{player.buyIns}</span>
                   <span className="hand-qty">{formatAmount(player.left)}</span>
                   <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
@@ -577,64 +690,81 @@ export function App() {
               )
             })}
           </ul>
-          <p className="hand-when">
-            <span>Buy-in {formatAmount(displayedGame.oneBuyIn)}</span>
-            {displayedGame.title ? (
-              <time dateTime={displayedGame.playedAt}>{formatPlayedAt(displayedGame.playedAt)}</time>
-            ) : null}
+          <p className="hand-total">
+            <span>Total</span>
+            <span className="hand-qty">
+              {formatAmount(gameBuyIns)} <small className="hand-cell-note">{formatAmount(gameBuyIns * displayedGame.oneBuyIn)} chips</small>
+            </span>
+            <strong className={`hand-net ${gameTotalTone}`}>{formatSigned(gameTotal)}</strong>
           </p>
+          {displayedGame.title ? (
+            <p className="hand-when">
+              <time dateTime={displayedGame.playedAt}>{formatPlayedAt(displayedGame.playedAt)}</time>
+            </p>
+          ) : null}
         </section>
-      ) : issued && !sharedClub ? (
-        <section className="pass-page">
-          <h2>Club password</h2>
-          <p className="share-note">Copy and save this password before entering. Use it to return to your club or share it with friends so they can join and edit games.</p>
+      ) : sharedView && sharedView.status !== 'ready' ? (
+        <section className="panel status-panel" aria-live="polite">
+          <p className="share-note">
+            {sharedView.status === 'loading' ? `Opening shared ${sharedView.kind}…` : sharedView.status === 'offline' ? (
+              `Could not load this ${sharedView.kind}.`
+            ) : `This shared ${sharedView.kind} could not be found.`}
+          </p>
+          {sharedView.status === 'offline' ? (
+            <div className="form-actions">
+              <button type="button" className="record" onClick={() => setSharedView({ ...sharedView, status: 'loading' })}>
+                Try again
+              </button>
+            </div>
+          ) : null}
+        </section>
+      ) : showingPassword ? (
+        <section className="panel pass-page">
           <p className="pass-code">
             <strong>{issued.password}</strong>
-            <button type="button" className="nav-link" onClick={() => void copyPassword(issued.password)}>
-              {copiedPassword ? 'Copied' : 'Copy password'}
+            <button
+              type="button"
+              className="pass-copy"
+              aria-label={copiedPassword ? 'Password copied' : 'Copy password'}
+              onClick={() => void copyPassword(issued.password)}
+            >
+              {copiedPassword ? 'Copied' : 'Copy'}
             </button>
           </p>
-          <button
-            type="button"
-            className="record"
-            onClick={() => {
-              clearPendingPassword()
-              setIssued(null)
-              setCopiedPassword(false)
-              if (!opened) setAskingPassword(true)
-            }}
-          >
-            Enter club
-          </button>
+          <p className="share-note">Save this password. Anyone with it can join and edit games.</p>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="record"
+              onClick={() => {
+                clearPendingPassword()
+                setIssued(null)
+                setCopiedPassword(false)
+                if (!opened) setAskingPassword(true)
+              }}
+            >
+              Enter club
+            </button>
+          </div>
         </section>
-      ) : askingPassword && !sharedClub ? (
-        <section className="door">
-          {creating ? (
-            <form onSubmit={createClubDoor}>
-              <h2>Create a club</h2>
-              <label>
-                Club name
-                <input required value={newClubName} onChange={(event) => setNewClubName(event.target.value)} />
-              </label>
-              <p className="share-note">
-                We'll generate a club password. Save it to return later, and share it with friends who should be able to join and edit games.
-              </p>
-              {phoneGames.length > 0 ? (
-                <label className="import-history">
-                  <input type="checkbox" checked={importHistory} onChange={(event) => setImportHistory(event.target.checked)} />
-                  Move {phoneGames.length} saved {phoneGames.length === 1 ? 'game' : 'games'} from this browser into the club
+      ) : showingDoor ? (
+        <section className="panel door">
+          <form onSubmit={creating ? createClubDoor : openClubDoor}>
+            {creating ? (
+              <>
+                <label>
+                  Club name
+                  <input required value={newClubName} onChange={(event) => setNewClubName(event.target.value)} />
                 </label>
-              ) : null}
-              <button type="submit" className="record">
-                Create club
-              </button>
-              <button type="button" className="nav-link" onClick={showOpenClub}>
-                Back to join
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={openClubDoor}>
-              <h2>Join a club</h2>
+                <p className="share-note">We'll generate a password for your club.</p>
+                {phoneGames.length > 0 ? (
+                  <label className="import-history">
+                    <input type="checkbox" checked={importHistory} onChange={(event) => setImportHistory(event.target.checked)} />
+                    Move {phoneGames.length} saved {phoneGames.length === 1 ? 'game' : 'games'} from this browser into the club
+                  </label>
+                ) : null}
+              </>
+            ) : (
               <label>
                 Club password
                 <input
@@ -645,20 +775,14 @@ export function App() {
                   onChange={(event) => setReadPassword(event.target.value)}
                 />
               </label>
+            )}
+            {doorMessage ? <p className="share-note" role="alert">{doorMessage}</p> : null}
+            <div className="form-actions">
               <button type="submit" className="record">
-                Join club
+                {creating ? 'Create club' : 'Join club'}
               </button>
-              <button type="button" className="nav-link" onClick={showCreateClub}>
-                Create a club
-              </button>
-              {opened ? (
-                <button type="button" className="nav-link" onClick={leaveDoor}>
-                  Back to {opened.name}
-                </button>
-              ) : null}
-            </form>
-          )}
-          {doorMessage ? <p className="share-note" role="alert">{doorMessage}</p> : null}
+            </div>
+          </form>
         </section>
       ) : page === 'club' || sharedClub ? (
         <section className="club">
@@ -668,10 +792,19 @@ export function App() {
           {!sharedClub && booting && !opened ? (
             <p className="empty">Opening club…</p>
           ) : shownClub.length === 0 ? (
-            <p className="empty">No games yet</p>
+            showClubNav ? (
+              <div className="panel club-empty">
+                <span className="club-empty-suit" aria-hidden="true">♣︎</span>
+                <h2>No games yet</h2>
+                <button type="button" className="record" onClick={showNewGame}>
+                  New game
+                </button>
+              </div>
+            ) : (
+              <p className="empty">No games yet</p>
+            )
           ) : (
             <>
-              {sharedClub ? <p className="share-note">Shared club · read only</p> : null}
               <div className="board">
                 <div className="standings-head">
                   <h2>Ranking</h2>
@@ -691,22 +824,21 @@ export function App() {
                   })}
                 </ol>
               </div>
-              <div className="board club-games">
-                <button
-                  type="button"
-                  className="board-title history-toggle"
-                  aria-expanded={historyOpen}
-                  onClick={() => {
-                    setHistoryOpen((open) => !open)
-                    setConfirmingGameId(null)
-                  }}
-                >
-                  <h2>Game history</h2>
-                  <span />
-                  <span className="history-caret" aria-hidden="true">
-                    &gt;
-                  </span>
-                </button>
+              <div className="board">
+                <h2 className="board-title">
+                  <button
+                    type="button"
+                    className="history-toggle"
+                    aria-expanded={historyOpen}
+                    onClick={() => {
+                      setHistoryOpen((open) => !open)
+                      setConfirmingGameId(null)
+                    }}
+                  >
+                    Game history
+                    <span className="history-caret" aria-hidden="true" />
+                  </button>
+                </h2>
                 {historyOpen ? (
                 <ul className={sharedClub ? 'games readonly' : 'games'}>
                 {shownClub.map((game) => (
@@ -719,11 +851,8 @@ export function App() {
                           void removeGame(game.id)
                         }}
                       >
-                        <p>Remove this game?</p>
+                        <p>Remove <strong>{game.title || formatPlayedAt(game.playedAt)}</strong>?</p>
                         {writeError ? <p className="share-note">{writeError}</p> : null}
-                        <button type="submit" className="danger">
-                          Remove
-                        </button>
                         <button
                           type="button"
                           className="cancel"
@@ -733,6 +862,9 @@ export function App() {
                           }}
                         >
                           Cancel
+                        </button>
+                        <button type="submit" className="danger">
+                          Remove
                         </button>
                       </form>
                     ) : (
@@ -758,34 +890,47 @@ export function App() {
               </div>
             </>
           )}
-          {!sharedClub && opened && !booting ? (
-            <p className="club-foot">
-              <button type="button" className="nav-link" onClick={switchClub}>
-                Switch club
-              </button>
-              {shownClub.length > 0 ? (
-                <button type="button" className="nav-link" onClick={shareClub}>
-                  {shareLabel('club', 'Share club')}
-                </button>
-              ) : null}
-            </p>
-          ) : null}
         </section>
       ) : (
         <section className="game-page">
-          <label className="unit">
-            <span>One buy-in</span>
-            <input
-              inputMode="numeric"
-              min={1}
-              step={1}
-              type="number"
-              value={session.oneBuyIn}
-              onChange={(event) => setOneBuyIn(event.target.value)}
-            />
-          </label>
+          <div className="panel game-setup">
+            <label className="unit">
+              <span>One buy-in</span>
+              <input
+                inputMode="numeric"
+                min={1}
+                step={1}
+                type="number"
+                value={oneBuyInDraft ?? session.oneBuyIn}
+                aria-invalid={!hasBuyIn}
+                onChange={(event) => setOneBuyIn(event.target.value)}
+              />
+            </label>
 
-          <div className="ledger">
+            <form className="add" onSubmit={addPlayer}>
+              {availableNames.length > 0 && (
+                <select
+                  aria-label="Saved players"
+                  value=""
+                  onChange={(event) => seatPlayer(event.target.value)}
+                >
+                  <option value="">Saved players</option>
+                  {availableNames.map((name) => (
+                    <option key={name.toLocaleLowerCase()} value={name}>{name}</option>
+                  ))}
+                </select>
+              )}
+              <input
+                aria-label="Player name"
+                placeholder="Player name"
+                value={draftName}
+                onChange={(event) => setDraftName(event.target.value)}
+              />
+              <button type="submit">Add</button>
+            </form>
+          </div>
+
+          <div className="ledger" hidden={session.players.length === 0}>
             {session.players.length > 0 && (
               <div className="columns" aria-hidden="true">
                 <span>Name</span>
@@ -797,7 +942,7 @@ export function App() {
             )}
             <ul className="players">
               {session.players.map((player) => {
-                const net = playerNet(player, session.oneBuyIn)
+                const net = hasBuyIn ? playerNet(player, session.oneBuyIn) : null
                 const tone = net === null ? 'even' : net > 0 ? 'up' : net < 0 ? 'down' : 'even'
                 return (
                   <li key={player.id} className="player">
@@ -807,32 +952,36 @@ export function App() {
                       value={player.name}
                       onChange={(event) => updatePlayer(player.id, { name: event.target.value })}
                     />
-                    <div className="stepper">
-                      <button
-                        type="button"
-                        aria-label={`Remove a buy-in from ${player.name}`}
-                        onClick={() => changeBuyIns(player.id, player.buyIns, -1)}
-                      >
-                        −
-                      </button>
-                      <input
-                        aria-label={`Buy-ins for ${player.name}`}
-                        inputMode="numeric"
-                        min={0}
-                        step={1}
-                        type="number"
-                        value={player.buyIns}
-                        onChange={(event) => setBuyIns(player.id, event.target.value)}
-                      />
-                      <button
-                        type="button"
-                        aria-label={`Add a buy-in for ${player.name}`}
-                        onClick={() => changeBuyIns(player.id, player.buyIns, 1)}
-                      >
-                        +
-                      </button>
+                    <div className="player-buy-ins">
+                      <span className="player-label" aria-hidden="true">Buy-ins</span>
+                      <div className="stepper">
+                        <button
+                          type="button"
+                          aria-label={`Remove a buy-in from ${player.name}`}
+                          onClick={() => changeBuyIns(player.id, player.buyIns, -1)}
+                        >
+                          −
+                        </button>
+                        <input
+                          aria-label={`Buy-ins for ${player.name}`}
+                          inputMode="numeric"
+                          min={0}
+                          step={1}
+                          type="number"
+                          value={player.buyIns}
+                          onChange={(event) => setBuyIns(player.id, event.target.value)}
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Add a buy-in for ${player.name}`}
+                          onClick={() => changeBuyIns(player.id, player.buyIns, 1)}
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
                     <label className="left">
+                      <span className="player-label" aria-hidden="true">Left</span>
                       <input
                         aria-label={`Chips left for ${player.name}`}
                         inputMode="numeric"
@@ -843,8 +992,16 @@ export function App() {
                         onChange={(event) => setLeft(player.id, event.target.value)}
                       />
                     </label>
-                    <p className={`net ${tone}`}>{net === null ? '—' : formatSigned(net)}</p>
-                    <button type="button" className="remove" onClick={() => removePlayer(player.id)}>
+                    <div className="player-net">
+                      <span className="player-label" aria-hidden="true">Net</span>
+                      <p className={`net ${tone}`}>{net === null ? '—' : formatSigned(net)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="remove"
+                      aria-label={`Remove ${player.name || 'player'}`}
+                      onClick={() => removePlayer(player.id)}
+                    >
                       Remove
                     </button>
                   </li>
@@ -853,40 +1010,14 @@ export function App() {
             </ul>
           </div>
 
-          <form className="add" onSubmit={addPlayer}>
-            {availableNames.length > 0 && (
-              <select
-                aria-label="Saved players"
-                value=""
-                onChange={(event) => {
-                  seatPlayer(event.target.value)
-                }}
-              >
-                <option value="">Saved players</option>
-                {availableNames.map((name) => (
-                  <option key={name.toLocaleLowerCase()} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <input
-              aria-label="Player name"
-              placeholder="Name"
-              value={draftName}
-              onChange={(event) => setDraftName(event.target.value)}
-            />
-            <button type="submit">Add</button>
-          </form>
-
           <dl className="summary">
             <div>
-              <dt>Total buy-ins</dt>
+              <dt>Buy-ins</dt>
               <dd>{formatAmount(summary.totalBuyIns)}</dd>
             </div>
             <div>
               <dt>Total in</dt>
-              <dd>{formatAmount(summary.totalIn)}</dd>
+              <dd>{hasBuyIn ? formatAmount(summary.totalIn) : '—'}</dd>
             </div>
             <div>
               <dt>Total left</dt>
@@ -894,8 +1025,8 @@ export function App() {
             </div>
             <div>
               <dt>Off by</dt>
-              <dd className={summary.offBy > 0 ? 'up' : summary.offBy < 0 ? 'down' : 'even'}>
-                {formatSigned(summary.offBy)}
+              <dd className={!hasBuyIn || summary.offBy === 0 ? 'even' : summary.offBy > 0 ? 'up' : 'down'}>
+                {hasBuyIn ? formatSigned(summary.offBy) : '—'}
               </dd>
             </div>
           </dl>
@@ -909,36 +1040,32 @@ export function App() {
                   recordHand()
                 }}
               >
-                <input
-                  aria-label="Game name"
-                  autoFocus
-                  placeholder="Game name (optional)"
-                  value={gameName}
-                  onChange={(event) => setGameName(event.target.value)}
-                />
-                <button type="submit" className="record" disabled={!canRecord}>
-                  Save
-                </button>
-                <button type="button" className="cancel" onClick={cancelSave}>
-                  Cancel
-                </button>
+                <label>
+                  <span>Game name <small>optional</small></span>
+                  <input autoFocus value={gameName} onChange={(event) => setGameName(event.target.value)} />
+                </label>
                 {writeError ? <p className="share-note">{writeError}</p> : null}
+                <div className="form-actions">
+                  <button type="button" className="cancel" onClick={cancelSave}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="record" disabled={!canRecord}>
+                    Save
+                  </button>
+                </div>
               </form>
             ) : confirmingClear ? (
-              <div className="confirm">
+              <div className="confirm form-actions">
                 <p>Clear all players?</p>
-                <button type="button" className="danger" onClick={clearPlayers}>
-                  Clear
-                </button>
                 <button type="button" className="cancel" onClick={() => setConfirmingClear(false)}>
                   Cancel
                 </button>
+                <button type="button" className="danger" onClick={clearPlayers}>
+                  Clear
+                </button>
               </div>
             ) : (
-              <>
-                <button type="button" className="record" disabled={!canRecord} onClick={beginSave}>
-                  Save game
-                </button>
+              <div className="form-actions">
                 <button
                   type="button"
                   className="clear"
@@ -947,7 +1074,10 @@ export function App() {
                 >
                   Clear
                 </button>
-              </>
+                <button type="button" className="record" disabled={!canRecord} onClick={beginSave}>
+                  Save game
+                </button>
+              </div>
             )}
           </div>
         </section>

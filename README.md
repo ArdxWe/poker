@@ -1,4 +1,4 @@
-# Texas Hold'em Poker Club
+# Poker Club
 
 A small web app for recording casual Texas Hold'em games among friends: who bought in, how many chips they left with, and how that ranks over time.
 
@@ -12,13 +12,13 @@ A small web app for recording casual Texas Hold'em games among friends: who boug
 - **Record** a finished game into the club history
 - Rank players by cumulative chips won / lost
 - Browse past games
-- **Share** a finished game with a link (read-only; data rides in the URL, nothing is uploaded)
+- **Share** a read-only snapshot of a game or club with a short link
 
-All club data stays in this browser (`localStorage`). Clearing site data or switching devices loses it. A shared link only carries that one game.
+On the hosted site, club data is stored in Netlify Blobs. Join with the club password to access the same history on another device. The development server stores its own club data in `.data/clubs.json`.
 
 ## What it does not do
 
-- No accounts or cloud sync of the whole club
+- No individual player accounts
 - No payments, cash-out, or rake
 - Not for organizing gambling — casual friends-only use
 
@@ -33,7 +33,7 @@ npm run build
 
 ## Deploy (Netlify)
 
-Static site — no server. Hosted on Netlify.
+The frontend is hosted on Netlify. Netlify Functions serve the club and sharing API.
 
 - Site URL: https://ardxwe-table.netlify.app/
 - Build command: `npm run build`

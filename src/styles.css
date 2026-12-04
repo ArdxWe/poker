@@ -11,8 +11,10 @@
   --card: #fffcf8;
   --felt: #176b3f;
   --felt-deep: #0e4a2b;
+  --felt-soft: #eaf2e9;
   --danger: #b42318;
   --danger-deep: #7a1610;
+  --control-height: 2.75rem;
 }
 
 * {
@@ -97,37 +99,11 @@ button:disabled {
     line-height: 1.5;
   }
 
-  .frame {
-    width: min(100%, 46rem);
-    gap: 1.55rem;
-  }
-
-  .frame:has(.history) {
-    gap: 2.15rem;
-  }
-
   .hand li {
     padding: 1.5rem 0;
   }
 
-  .hand-when {
-    padding-top: 1.4rem;
-  }
-
-  h1 {
-    font-size: clamp(1.7rem, 2.4vw, 2.05rem);
-  }
-
-  h1.home {
-    font-size: clamp(1.55rem, 2.2vw, 1.9rem);
-  }
-
-  h1.dated {
-    font-size: 1.55rem;
-  }
-
-  .nav-link,
-  .new-game {
+  .nav-link {
     font-size: 1rem;
   }
 
@@ -142,6 +118,7 @@ button:disabled {
   }
 
   .hand-head,
+  .hand-total,
   .hand li {
     grid-template-columns: minmax(7rem, 1fr) 5.25rem 5.75rem 6.5rem;
     column-gap: 1.25rem;
@@ -193,10 +170,6 @@ button:disabled {
   .door label {
     font-size: 1.05rem;
   }
-
-  .pass-code strong {
-    font-size: 1.75rem;
-  }
 }
 
 @media (min-width: 52rem) {
@@ -223,65 +196,123 @@ button:disabled {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 1.35rem;
+  gap: 1.15rem;
   flex: 1;
 }
 
-header {
+.page-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+}
+
+.page-heading,
+.page-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
+  min-height: var(--control-height);
+}
+
+.page-nav {
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.club-nav {
   flex-wrap: wrap;
-  gap: 1rem;
-  width: 100%;
-  min-height: 2.75rem;
 }
 
-.title-block {
-  flex: 1;
-  min-width: 0;
+.page-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 0.25rem;
 }
 
-.title-block h1 {
-  flex: none;
+.page-tabs button,
+.header-button,
+.pass-copy {
+  min-height: var(--control-height);
+  padding: 0 0.4rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
 }
 
-.header-actions {
+.page-tabs button {
+  width: clamp(4.5rem, 24vw, 6.25rem);
+}
+
+.page-tabs button:hover,
+.header-button:hover,
+.pass-copy:hover {
+  background: var(--card);
+  color: var(--ink);
+}
+
+.page-tabs button[aria-current] {
+  border-color: #d2e2d3;
+  background: var(--felt-soft);
+  color: var(--felt-deep);
+}
+
+.header-button {
+  flex: 0 0 6.25rem;
+  margin-inline-start: auto;
+}
+
+.header-button,
+.pass-copy {
+  border-color: var(--line);
+}
+
+.page-tools {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  flex-shrink: 0;
+  gap: 0.25rem;
+  margin-inline-start: auto;
 }
 
-.header-actions .nav-link {
-  min-height: 0;
-  padding: 0;
-}
-
-h1 {
+.page-tools .header-button {
+  flex: none;
+  width: 6.25rem;
   margin: 0;
-  flex: 1;
+}
+
+.page-tools .share-action {
+  width: 4.25rem;
+  border-color: transparent;
+}
+
+.page-title {
   min-width: 0;
-  font-family: Georgia, "Iowan Old Style", Palatino, serif;
-  font-size: clamp(1.45rem, 4.2vw, 1.85rem);
-  font-weight: 500;
-  letter-spacing: -0.03em;
+}
+
+.page-heading h1 {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(1.4rem, 4.2vw, 1.8rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
   line-height: 1.2;
 }
 
-h1.home {
-  font-size: clamp(1.35rem, 4vw, 1.7rem);
-}
-
-h1.dated {
-  font-family: "Avenir Next", "Segoe UI", sans-serif;
-  font-size: clamp(1.35rem, 3.6vw, 1.6rem);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-h1.untitled {
-  letter-spacing: 0;
+.game-club-name {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .when {
@@ -313,34 +344,10 @@ h1 .when-clock {
   letter-spacing: inherit;
 }
 
-.new-game,
 .nav-link {
   flex-shrink: 0;
-  min-height: 2.55rem;
-  margin-top: 0;
-  padding: 0 1.15rem;
-}
-
-.new-game {
-  color: #fff;
-  background: var(--felt);
-  border: 0;
-  box-shadow: none;
-  font-weight: 600;
-}
-
-.new-game:hover,
-.new-game:focus-visible {
-  background: #125833;
-}
-
-.new-game:active {
-  transform: translateY(1px);
-  box-shadow: none;
-}
-
-.nav-link {
   min-height: 2.25rem;
+  margin-top: 0;
   padding: 0 0.2rem;
   border: 0;
   background: transparent;
@@ -369,40 +376,9 @@ h1 .when-clock {
   margin: 0;
 }
 
-.club,
-.history {
-  flex: 1;
-}
-
 .club {
   --col-mid: 4.5rem;
   --col-end: 5.75rem;
-}
-
-.club-games {
-  margin-top: auto;
-}
-
-.club-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
-  margin-top: 0;
-  color: var(--muted);
-}
-
-.club:not(:has(.club-games)) .club-foot {
-  margin-top: auto;
-  padding-top: 1.2rem;
-}
-
-.club-foot .nav-link {
-  min-height: 0;
-  padding: 0;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 500;
 }
 
 .game-page > *,
@@ -423,10 +399,10 @@ h1 .when-clock {
   margin: 0;
 }
 
+.unit input,
 .add select,
-.add input,
-.add > button {
-  min-height: 2.55rem;
+.add input {
+  min-height: var(--control-height);
 }
 
 .unit {
@@ -435,7 +411,7 @@ h1 .when-clock {
   justify-content: space-between;
   gap: 1rem;
   margin-top: 0;
-  padding: 0.85rem 0;
+  padding: 0 0 0.75rem;
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -471,8 +447,8 @@ h1 .when-clock {
   width: 7rem;
   min-width: 0;
   padding: 0.35rem 0.7rem;
-  font-family: Georgia, "Iowan Old Style", Palatino, serif;
-  font-size: 1.45rem;
+  font-size: 1.25rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -494,6 +470,14 @@ h1 .when-clock {
   align-items: center;
   margin-top: 1.15rem;
   overflow-x: auto;
+}
+
+.ledger[hidden] {
+  display: none;
+}
+
+.player-label {
+  display: none;
 }
 
 .columns,
@@ -556,8 +540,9 @@ h1 .when-clock {
 .net,
 .summary dd {
   margin: 0;
-  font-family: Georgia, "Iowan Old Style", Palatino, serif;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .net {
@@ -571,10 +556,7 @@ h1 .when-clock {
 }
 
 .stepper button,
-.add button,
-.confirm button,
-.clear,
-.record {
+.clear {
   min-height: 2.55rem;
   border: 1.5px solid transparent;
   background: var(--card);
@@ -634,21 +616,20 @@ h1 .when-clock {
 
 .remove {
   justify-self: end;
-  padding: 0.38rem 0.72rem;
+  min-height: var(--control-height);
+  padding: 0 0.15rem;
   border: 0;
   background: transparent;
-  color: var(--danger);
+  color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.2;
   white-space: nowrap;
   box-shadow: none;
-  padding-right: 0;
 }
 
-.remove:hover {
-  background: var(--danger);
-  border-color: var(--danger-deep);
-  color: #fff;
+.remove:hover,
+.remove:focus-visible {
+  color: var(--danger-deep);
 }
 
 .remove:active {
@@ -660,12 +641,6 @@ h1 .when-clock {
   display: flex;
   align-items: center;
   gap: 0.65rem;
-  margin-top: 0.35rem;
-  padding: 0.85rem 0;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
 }
 
 .add input {
@@ -680,25 +655,30 @@ h1 .when-clock {
   padding: 0.55rem 0.6rem;
 }
 
-.add button,
-.record,
-.confirm .danger {
-  color: #fff;
-  background: var(--felt);
-  border-color: transparent;
-  box-shadow: none;
+.add button {
+  min-height: var(--control-height);
+  padding-inline: 1rem;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--felt-deep);
 }
 
-.add button {
+.add button:hover {
+  background: var(--felt-soft);
+}
+
+.record {
+  color: #fff;
+  background: var(--felt);
+  border: 1.5px solid transparent;
+  min-height: var(--control-height);
   padding: 0 1.15rem;
 }
 
-.add button:hover,
 .record:hover:not(:disabled) {
   background: #125833;
 }
 
-.add button:active,
 .record:active:not(:disabled),
 .confirm .danger:active {
   transform: translateY(1px);
@@ -710,6 +690,10 @@ h1 .when-clock {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.6rem;
   margin: 1.35rem 0 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--card);
 }
 
 .summary div {
@@ -730,7 +714,8 @@ h1 .when-clock {
 }
 
 .summary dd {
-  font-size: 1.25rem;
+  font-size: 1.15rem;
+  line-height: 1.2;
 }
 
 @media (max-width: 36rem) {
@@ -739,7 +724,7 @@ h1 .when-clock {
     padding:
       calc(1.2rem + env(safe-area-inset-top, 0px))
       calc(0.85rem + env(safe-area-inset-right, 0px))
-      calc(5.5rem + env(safe-area-inset-bottom, 0px))
+      calc(2rem + env(safe-area-inset-bottom, 0px))
       calc(0.85rem + env(safe-area-inset-left, 0px));
   }
 
@@ -763,10 +748,10 @@ h1 .when-clock {
   }
 
   .player {
-    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
     grid-template-rows: auto auto;
-    gap: 0.45rem 0.4rem;
-    padding: 0.75rem 0;
+    gap: 0.5rem;
+    padding: 0.55rem 0 0.75rem;
     background: transparent;
     border: 0;
     border-bottom: 1px solid var(--line);
@@ -774,9 +759,10 @@ h1 .when-clock {
   }
 
   .player .name {
-    grid-column: 1 / 3;
+    grid-column: 1 / -1;
     grid-row: 1;
-    padding: 0.4rem 0.6rem;
+    min-height: var(--control-height);
+    padding-inline-end: 2.6rem;
   }
 
   .player .remove {
@@ -784,41 +770,63 @@ h1 .when-clock {
     grid-row: 1;
     justify-self: end;
     align-self: center;
+    margin-inline-end: 0.25rem;
   }
 
-  .player .stepper {
-    grid-column: 1;
-    grid-row: 2;
-    justify-content: flex-start;
+  .player :is(.player-buy-ins, .left, .player-net) {
+    display: grid;
+    align-items: start;
     gap: 0.25rem;
+    min-width: 0;
+    grid-row: 2;
+  }
+
+  .player-label {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+
+  .player-buy-ins {
+    grid-column: 1;
   }
 
   .player .left {
     grid-column: 2;
-    grid-row: 2;
-    justify-self: start;
+    justify-content: stretch;
+    text-align: right;
   }
 
   .player .left input {
-    width: 5.2rem;
-    padding-right: 0.4rem;
-    padding-left: 0.4rem;
+    min-height: 2.35rem;
+    padding-inline: 0.45rem;
+  }
+
+  .player-net {
+    grid-column: 3;
+    text-align: right;
   }
 
   .player .net {
-    grid-column: 3;
-    grid-row: 2;
-    align-self: center;
-    white-space: nowrap;
+    display: grid;
+    align-content: center;
+    min-height: 2.35rem;
   }
 
-  .stepper button {
-    min-width: 1.85rem;
-    min-height: 1.85rem;
+  .player .stepper {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.2rem;
+    width: min(100%, 7.25rem);
   }
 
+  .stepper button,
   .stepper input {
-    width: 2.25rem;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.35rem;
   }
 
   .add {
@@ -839,6 +847,7 @@ h1 .when-clock {
     place-items: center;
     width: 2rem;
     height: 2rem;
+    min-height: 2rem;
     min-width: 2rem;
     padding: 0;
     font-size: 0;
@@ -861,11 +870,6 @@ h1 .when-clock {
     text-align: left;
   }
 
-  .games li {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 0.65rem;
-  }
-
   .open-game time {
     white-space: nowrap;
   }
@@ -879,30 +883,8 @@ h1 .when-clock {
     gap: 0.4rem;
   }
 
-  .summary div {
-    padding: 0.55rem 0.4rem;
-  }
-
-  .summary dt,
-  .columns span {
-    font-size: 0.68rem;
-  }
-
-  header {
-    gap: 0.65rem;
-    /* Two lines of the club title, so a one-line game date keeps the same height. */
-    min-height: calc(1.35rem * 1.15 * 2);
-  }
-
-  h1.home {
-    font-size: 1.35rem;
-  }
-
-  h1.dated,
-  h1.untitled {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .summary dt {
+    font-size: 0.75rem;
   }
 }
 
@@ -918,63 +900,35 @@ h1 .when-clock {
   color: var(--muted);
 }
 
-.actions {
+.form-actions {
   display: flex;
-  align-items: stretch;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-  margin-top: 1.15rem;
-}
-
-.actions .clear,
-.record {
-  margin-top: 0;
-  flex: 1 1 0;
-}
-
-.actions .confirm,
-.actions .save-name {
-  margin-top: 0;
-  flex: 1 1 100%;
-}
-
-.save-name {
-  display: flex;
+  justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.65rem;
-  padding: 0.85rem 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
+}
+
+.form-actions > :is(.record, .danger, .clear, .cancel) {
+  min-height: var(--control-height);
+  padding-inline: 0.9rem;
+}
+
+.form-actions > :is(.record, .danger) {
+  min-width: 7.5rem;
+}
+
+.actions .confirm p {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.save-name {
+  display: grid;
+  gap: 0.75rem;
 }
 
 .save-name input {
-  flex: 1;
   min-width: 0;
-  min-height: 2.55rem;
-  padding: 0.5rem 0.75rem;
-  border: 1.5px solid #e3d5c4;
-  border-radius: 0.7rem;
-  background: #fff;
-  font-size: 1.05rem;
-}
-
-.save-name input:focus {
-  border-color: var(--felt);
-  outline: none;
-}
-
-.save-name .record,
-.save-name .cancel {
-  flex: 0 0 auto;
-  min-height: 2.55rem;
-  padding: 0 1.1rem;
-}
-
-.record {
-  min-height: 2.85rem;
-  font-size: 1.02rem;
 }
 
 .clear,
@@ -983,11 +937,6 @@ h1 .when-clock {
   background: transparent;
   border: 1px solid var(--line);
   box-shadow: none;
-}
-
-.clear {
-  width: auto;
-  min-height: 2.85rem;
 }
 
 .clear:hover:not(:disabled),
@@ -1095,34 +1044,34 @@ h1 .when-clock {
   font-weight: 600;
 }
 
-.door {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
+.panel {
+  padding: clamp(1rem, 4vw, 1.65rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--card);
 }
 
-.door form .nav-link {
-  align-self: flex-start;
-  width: auto;
+.door,
+.pass-page,
+.status-panel {
+  width: min(100%, 28rem);
 }
 
-.door h2,
-.pass-page h2 {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 600;
+.door form,
+.pass-page,
+.status-panel {
+  display: grid;
+  gap: 1rem;
 }
 
-.door form {
-  display: flex;
-  flex-direction: column;
+.game-setup {
+  display: grid;
   gap: 0.75rem;
-  padding: 0;
-  background: none;
-  border: 0;
+  padding: 0.85rem;
 }
 
-.door label {
+.door label,
+.save-name label {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -1131,9 +1080,19 @@ h1 .when-clock {
   font-weight: 600;
 }
 
+.save-name small {
+  margin-inline-start: 0.25rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .door .import-history {
   flex-direction: row;
   align-items: baseline;
+}
+
+.door [role='alert'] {
+  color: var(--danger);
 }
 
 .import-history input {
@@ -1143,8 +1102,8 @@ h1 .when-clock {
 
 .door input:not([type='checkbox']),
 .row-confirm input,
-.save-name input[type='password'] {
-  min-height: 2.55rem;
+.save-name input {
+  min-height: var(--control-height);
   padding: 0.5rem 0.75rem;
   border: 1.5px solid #e3d5c4;
   border-radius: 0.7rem;
@@ -1154,13 +1113,9 @@ h1 .when-clock {
 
 .door input:not([type='checkbox']):focus,
 .row-confirm input:focus,
-.save-name input[type='password']:focus {
+.save-name input:focus {
   border-color: var(--felt);
   outline: none;
-}
-
-.save-name input[type='password'] {
-  flex: 1 1 100%;
 }
 
 .club-actions {
@@ -1175,36 +1130,34 @@ h1 .when-clock {
   padding: 0;
 }
 
-.pass-page {
-  display: flex;
-  flex-direction: column;
-  gap: 1.35rem;
-}
-
-.pass-page .share-note {
+.pass-page .share-note,
+.status-panel .share-note {
   font-weight: 500;
 }
 
 .pass-code {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem;
   margin: 0;
-  padding-bottom: 0.85rem;
-  border-bottom: 1px solid var(--line);
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--paper);
 }
 
 .pass-code strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 1.55rem;
+  font-size: clamp(1.2rem, 7vw, 1.65rem);
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
 }
 
-.pass-code .nav-link {
-  min-height: 0;
-  padding: 0;
+.pass-copy {
+  flex: 0 0 4.5rem;
 }
 
 .access {
@@ -1260,16 +1213,43 @@ h1 .when-clock {
   font-weight: 600;
 }
 
+.club-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+  padding: clamp(2rem, 5vw, 3.25rem) 1rem;
+  text-align: center;
+}
+
+.club-empty-suit {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--felt-soft);
+  color: var(--felt);
+  font: 1.45rem/1 Georgia, serif;
+}
+
+.club-empty h2 {
+  color: var(--ink);
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.club-empty .record {
+  margin-top: 0.35rem;
+}
+
 .club > h2:not(:first-child) {
   margin-top: 1.6rem;
 }
 
-.board {
-  background: transparent;
-  border: 0;
+.board + .board {
   border-top: 1px solid var(--line);
-  border-radius: 0;
-  overflow: hidden;
 }
 
 .standings,
@@ -1298,59 +1278,54 @@ h1 .when-clock {
   border-top: 1px solid var(--line);
 }
 
-.standings-head,
-.board-title,
-.games li {
+.standings-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--col-mid) var(--col-end);
   column-gap: 0.75rem;
-}
-
-.standings-head {
   align-items: baseline;
   padding: 0.7rem 0 0.55rem;
   border-bottom: 1px solid var(--line);
 }
 
-.board-title,
+.club .board-title,
 .standings-head h2 {
   margin: 0;
-}
-
-.board-title {
-  align-items: center;
-  padding: 0.7rem 0;
-  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 1rem;
 }
 
 .history-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
+  min-height: var(--control-height);
+  padding: 0.65rem 0;
   border: 0;
-  border-bottom: 1px solid var(--line);
   border-radius: 0;
   background: transparent;
-  box-shadow: none;
   text-align: left;
   color: inherit;
   font: inherit;
-  font-weight: inherit;
 }
 
-.history-toggle:active {
-  transform: none;
+.history-toggle[aria-expanded='true'] {
+  border-bottom: 1px solid var(--line);
 }
 
 .history-caret {
-  justify-self: end;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-inline-end: 0.2rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
   color: var(--muted);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1;
+  transform: rotate(-45deg);
   transition: transform 0.15s ease;
 }
 
 .history-toggle[aria-expanded='true'] .history-caret {
-  transform: rotate(90deg);
+  transform: rotate(45deg);
 }
 
 .history-toggle:hover .history-caret,
@@ -1377,28 +1352,22 @@ h1 .when-clock {
   grid-template-columns: 1.7rem minmax(0, 1fr) var(--col-mid) var(--col-end);
   column-gap: 0.75rem;
   align-items: center;
-  padding-right: 0;
-  padding-left: 0;
+  min-height: 2.8rem;
+  padding: 0.5rem 0;
 }
 
 .standings li::before {
   counter-increment: place;
   content: counter(place);
-  display: grid;
-  place-items: center;
-  width: 1.7rem;
-  height: 1.7rem;
-  border-radius: 999px;
-  background: #efe4d6;
-  color: #5e564e;
+  text-align: center;
+  color: var(--muted);
   font-size: 0.82rem;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .standings li:first-child::before {
-  background: var(--felt);
-  color: #fff;
+  color: var(--felt);
 }
 
 .standing-name {
@@ -1424,11 +1393,11 @@ h1 .when-clock {
 .standings li > span:last-child {
   justify-self: end;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .open-game:not(:has(.game-title)) .when-day {
   color: var(--ink);
-  font-weight: 600;
 }
 
 .games {
@@ -1436,25 +1405,35 @@ h1 .when-clock {
 }
 
 .games li {
-  align-items: center;
-  padding: 0.95rem 0;
+  grid-template-columns: minmax(0, 1fr) 4rem 3.3rem;
+  column-gap: 0.55rem;
+  padding: 0.5rem 0;
   color: var(--muted);
   font-size: 0.95rem;
+}
+
+.games.readonly li {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .games li .row-confirm {
   grid-column: 1 / -1;
   flex-wrap: wrap;
-  border-radius: 0.85rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
 }
 
 .open-game {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 0.2rem;
   min-width: 0;
   width: 100%;
+  min-height: var(--control-height);
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -1482,13 +1461,17 @@ h1 .when-clock {
 }
 
 .game-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--ink);
   font-size: 1.05rem;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
 }
 
 .open-game .when {
@@ -1502,10 +1485,10 @@ h1 .when-clock {
 }
 
 .game-share {
-  justify-self: center;
-  min-height: 0;
+  justify-self: end;
+  min-height: var(--control-height);
   padding: 0;
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   text-align: center;
   white-space: nowrap;
 }
@@ -1513,7 +1496,7 @@ h1 .when-clock {
 .games .remove {
   justify-self: end;
   padding: 0;
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   text-align: right;
 }
 
@@ -1554,15 +1537,12 @@ h1 .when-clock {
   text-align: right;
 }
 
-.frame:has(.history) {
-  gap: 1.85rem;
-}
-
 .history {
   gap: 0;
 }
 
 .hand-head,
+.hand-total,
 .hand li {
   display: grid;
   grid-template-columns: minmax(5.5rem, 1fr) 4.75rem 5.25rem 5.75rem;
@@ -1572,7 +1552,7 @@ h1 .when-clock {
 }
 
 .hand-head {
-  padding: 0.2rem 0 0.85rem;
+  padding: 0.7rem 0 0.55rem;
   border-bottom: 1px solid var(--line);
 }
 
@@ -1593,7 +1573,8 @@ h1 .when-clock {
 
 .hand li {
   margin: 0;
-  padding: 1.35rem 0;
+  min-height: 2.9rem;
+  padding: 0.7rem 0;
 }
 
 .hand li + li {
@@ -1601,12 +1582,14 @@ h1 .when-clock {
 }
 
 .hand-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #4f4943;
-  font-size: 1.12rem;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 1.05rem;
   font-weight: 500;
   line-height: 1.3;
 }
@@ -1615,25 +1598,45 @@ h1 .when-clock {
 .hand-net {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
-  font-size: 1.12rem;
+  font-size: 1.05rem;
   font-weight: 600;
   line-height: 1.3;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
+.hand-total {
+  margin: 0;
+  padding: 0.85rem 0;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+}
+
+.hand-total .hand-net {
+  grid-column: -2;
+}
+
+.hand-cell-note,
 .hand-when {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin-top: auto;
-  padding-top: 1.2rem;
   color: var(--muted);
   font-size: 0.78rem;
   font-weight: 500;
-  letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
+}
+
+.hand-cell-note {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.hand-when {
+  margin: 0;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+  text-align: right;
 }
 
 .confirm {
@@ -1646,20 +1649,23 @@ h1 .when-clock {
 }
 
 .confirm p {
-  margin: 0 0.15rem 0 0.7rem;
-  flex: 1;
+  margin: 0;
+  flex: 1 1 9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ink);
   font-size: 0.92rem;
 }
 
 .confirm button {
   padding: 0 1rem;
-  min-height: 2.35rem;
+  min-height: var(--control-height);
 }
 
 .confirm .danger {
+  color: #fff;
   background: var(--danger);
-  border-color: var(--danger-deep);
+  border: 1px solid var(--danger-deep);
   box-shadow: none;
 }
 
@@ -1678,26 +1684,48 @@ input[type='number'] {
   appearance: textfield;
 }
 
+@media (max-width: 27rem) {
+  .page-tools .header-button {
+    width: 5.4rem;
+    padding-inline: 0.2rem;
+    font-size: 0.8rem;
+  }
+
+  .page-tools .share-action {
+    width: 3.7rem;
+  }
+}
+
+@media (max-width: 23rem) {
+  .page-tools .header-button {
+    width: 3.7rem;
+  }
+
+  .switch-suffix {
+    display: none;
+  }
+}
+
+@media (max-width: 24rem) {
+  .page-heading {
+    min-height: 3.5rem;
+  }
+
+  .page-heading h1 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 36rem) {
-  .title-block {
-    flex: 1 1 8rem;
-    min-width: 8rem;
-  }
-
-  .title-block h1 {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .header-actions {
-    flex: 0 0 auto;
-  }
-
   .hand-head,
+  .hand-total,
   .hand li {
-    grid-template-columns: minmax(0, 1fr) 4.1rem 4.5rem 5.1rem;
-    column-gap: 0.55rem;
+    grid-template-columns: minmax(0, 1fr) 4.1rem 3.65rem 4rem;
+    column-gap: 0.45rem;
   }
 
   .club {
@@ -1705,9 +1733,7 @@ input[type='number'] {
     --col-end: 4.8rem;
   }
 
-  .standings-head,
-  .board-title,
-  .games li {
+  .standings-head {
     column-gap: 0.45rem;
   }
 

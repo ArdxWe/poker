@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import type { Game } from '../ledger.ts'
+import { buildClubShareUrl } from '../share.ts'
 import { createFileClubStore } from './fileStore.ts'
-import { createMemoryClubStore, handleClubRequest, type ClubStore } from './ledger.ts'
+import { SHARE_PREFIX, createMemoryClubStore, handleClubApiRequest, handleClubRequest, type ClubStore } from './ledger.ts'
 
 const sample: Game = {
   id: 'g1',
@@ -43,6 +44,59 @@ test('a club and its games stay on the server', async () => {
   assert.equal(again.ok, true)
   if (!again.ok) return
   assert.equal(again.club.games.length, 2)
+})
+
+test('short game shares expose only the saved snapshot, without a club session', async () => {
+  const store = createMemoryClubStore()
+  const owner = await handleClubRequest(store, { op: 'create', name: 'Owner', readPassword: 'alpha', games: [sample] })
+  const other = await handleClubRequest(store, { op: 'create', name: 'Other', readPassword: 'beta' })
+  assert.ok(owner.ok && other.ok)
+
+  const share = { op: 'shareGame', gameId: sample.id }
+  assert.deepEqual(await handleClubApiRequest(store, share), { ok: false, reason: 'denied' })
+  assert.deepEqual(await handleClubApiRequest(store, { ...share, token: other.token }), { ok: false, reason: 'missing' })
+  const created = await handleClubApiRequest(store, { ...share, token: owner.token })
+  assert.ok(created.ok && 'shareId' in created)
+  assert.match(created.shareId, /^[A-Za-z0-9_-]{16}$/)
+
+  const openShare = { op: 'readGameShare', shareId: created.shareId }
+  assert.deepEqual(await handleClubApiRequest(store, openShare), { ok: true, game: sample, clubName: 'Owner' })
+  assert.equal((await handleClubRequest(store, { op: 'delete', token: owner.token, gameId: sample.id })).ok, true)
+  assert.deepEqual(await handleClubApiRequest(store, openShare), { ok: true, game: sample, clubName: 'Owner' })
+  assert.deepEqual(
+    await handleClubApiRequest(store, { ...openShare, shareId: 'invalid' }),
+    { ok: false, reason: 'missing' },
+  )
+  const legacyShareId = 'legacyGameShare1'
+  await store.set(`${SHARE_PREFIX}game/${legacyShareId}`, JSON.stringify(sample))
+  assert.deepEqual(await handleClubApiRequest(store, { ...openShare, shareId: legacyShareId }), { ok: true, game: sample })
+})
+
+test('short club shares can publish a large read-only snapshot of a club', async () => {
+  const store = createMemoryClubStore()
+  const games = Array.from({ length: 100 }, (_, index) => ({
+    ...sample,
+    id: `game-${index}`,
+    title: `Game ${index} ${'Thursday at the River '.repeat(14).trimEnd()}`,
+  }))
+  assert.equal(buildClubShareUrl(games, 'https://example.com', '/'), null)
+  const owner = await handleClubRequest(store, { op: 'create', name: 'Owner', readPassword: 'alpha', games })
+  const empty = await handleClubRequest(store, { op: 'create', name: 'Empty', readPassword: 'beta' })
+  assert.ok(owner.ok && empty.ok)
+  assert.deepEqual(await handleClubApiRequest(store, { op: 'shareClub' }), { ok: false, reason: 'denied' })
+  assert.deepEqual(await handleClubApiRequest(store, { op: 'shareClub', token: empty.token }), { ok: false, reason: 'empty' })
+  const created = await handleClubApiRequest(store, { op: 'shareClub', token: owner.token })
+  assert.ok(created.ok && 'shareId' in created)
+  assert.match(created.shareId, /^[A-Za-z0-9_-]{16}$/)
+
+  const read = { op: 'readClubShare', shareId: created.shareId }
+  assert.deepEqual(await handleClubApiRequest(store, read), { ok: true, games, clubName: 'Owner' })
+  assert.equal((await handleClubRequest(store, { op: 'delete', token: owner.token, gameId: games[0].id })).ok, true)
+  assert.deepEqual(await handleClubApiRequest(store, read), { ok: true, games, clubName: 'Owner' })
+  assert.deepEqual(await handleClubApiRequest(store, { ...read, op: 'readGameShare' }), { ok: false, reason: 'missing' })
+  const legacyShareId = 'legacyClubShare1'
+  await store.set(`${SHARE_PREFIX}club/${legacyShareId}`, JSON.stringify(games))
+  assert.deepEqual(await handleClubApiRequest(store, { ...read, shareId: legacyShareId }), { ok: true, games })
 })
 
 test('server names and passwords stay unique', async () => {
