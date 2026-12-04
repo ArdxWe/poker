@@ -38,9 +38,9 @@ The frontend is hosted on Netlify. Netlify Functions serve the club and sharing 
 - Site URL: https://ardxwe-table.netlify.app/
 - Build command: `npm run build`
 - Publish directory: `dist`
-- Production branch: `main`
+- Source branch: `main`
 
-Push to `main` rebuilds and publishes automatically.
+Build from `main`, then publish `dist` and `netlify/functions` to the production site with the Netlify CLI.
 
 ## Todo
 
