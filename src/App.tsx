@@ -53,6 +53,11 @@ function historyGameId(): string | null {
   return typeof id === 'string' && id ? id : null
 }
 
+function locationSharesClub(): boolean {
+  if (readShortShareFromLocation()?.kind === 'club') return true
+  return readClubTokenFromLocation() !== null
+}
+
 function clearGameHistoryFlag(): void {
   if (!historyGameId()) return
   const { pathname, search, hash } = window.location
@@ -200,7 +205,6 @@ export function App() {
   const failedAvatarSaves = useRef(new Map<string, string>())
   const openGameIdRef = useRef<string | null>(null)
   const openSharedGameIdRef = useRef<string | null>(null)
-  const ignoreGamePop = useRef(false)
   const leavingShare = useRef(false)
   const appliedOwnedHistory = useRef(false)
   const appliedSharedHistory = useRef(false)
@@ -256,28 +260,36 @@ export function App() {
       setConfirmingGameId(null)
     }
     function onPopState() {
-      if (ignoreGamePop.current) {
-        ignoreGamePop.current = false
-        return
-      }
       if (leavingShare.current) {
         leavingShare.current = false
         showClub()
         return
       }
       const id = historyGameId()
-      const sharedClubPage = readShortShareFromLocation()?.kind === 'club'
+      if (id) {
+        setShareFlash('')
+        setConfirmingGameId(null)
+        if (locationSharesClub()) {
+          setOpenSharedGameId(id)
+          setOpenGameId(null)
+        } else {
+          setOpenSharedGameId(null)
+          setOpenGameId(id)
+          setPage('club')
+        }
+        return
+      }
+      const gameWasOpen = Boolean(openGameIdRef.current || openSharedGameIdRef.current)
+      if (!gameWasOpen) {
+        setPage((current) => current === 'game' ? 'club' : current)
+        return
+      }
+      setOpenGameId(null)
+      setOpenSharedGameId(null)
       setShareFlash('')
       setConfirmingGameId(null)
-      if (sharedClubPage) {
-        setOpenSharedGameId(id)
-        setOpenGameId(null)
-      } else {
-        setOpenSharedGameId(null)
-        setOpenGameId(id)
-        if (id) setPage('club')
-      }
-      if (!id) setHistoryOpen(true)
+      setHistoryOpen(true)
+      setPage('club')
     }
     window.addEventListener('hashchange', onHashChange)
     window.addEventListener('popstate', onPopState)
@@ -296,7 +308,7 @@ export function App() {
 
   useEffect(() => {
     if (appliedOwnedHistory.current) return
-    if (readShortShareFromLocation()?.kind === 'club') return
+    if (locationSharesClub()) return
     if (!opened) return
     appliedOwnedHistory.current = true
     const id = historyGameId()
@@ -691,10 +703,7 @@ export function App() {
 
   function switchClub() {
     appliedOwnedHistory.current = true
-    if (historyGameId()) {
-      ignoreGamePop.current = true
-      window.history.back()
-    }
+    clearGameHistoryFlag()
     setOpenGameId(null)
     setAskingPassword(true)
     setCreating(false)
@@ -742,13 +751,8 @@ export function App() {
     clubScroll.current = 0
     appliedOwnedHistory.current = true
     appliedSharedHistory.current = true
-    if (historyGameId() && !window.location.hash) {
-      ignoreGamePop.current = true
-      window.history.back()
-    } else {
-      clearGameHistoryFlag()
-      clearShareHash()
-    }
+    clearGameHistoryFlag()
+    clearShareHash()
     setSharedView(null)
     setOpenSharedGameId(null)
     setShareFlash('')
