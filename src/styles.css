@@ -1571,32 +1571,11 @@ h1 .when-clock {
   min-width: 0;
 }
 
-.standing-name::after,
 .open-game::before {
   font-family: Georgia, "Times New Roman", serif;
   font-size: 0.85rem;
   line-height: 1;
   color: var(--felt-deep);
-}
-
-.standing-name::after {
-  content: "♠" / "";
-  flex: 0 0 auto;
-}
-
-.standings li:nth-child(4n + 2) .standing-name::after {
-  content: "♥" / "";
-  color: var(--danger);
-}
-
-.standings li:nth-child(4n + 3) .standing-name::after {
-  content: "♦" / "";
-  color: var(--danger);
-}
-
-.standings li:nth-child(4n) .standing-name::after {
-  content: "♣" / "";
-  color: var(--felt);
 }
 
 .avatar-picker {
@@ -1667,27 +1646,6 @@ h1 .when-clock {
 
 .standing-name .player-label-text {
   white-space: nowrap;
-}
-
-.standings .standing-name {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 1.15rem;
-  column-gap: 0.4rem;
-}
-
-.standings .standing-name .player-label-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.standings .standing-name::after {
-  display: grid;
-  place-items: center;
-  justify-self: center;
-  width: 1.15rem;
-  height: 1.15rem;
-  margin: 0;
-  text-align: center;
 }
 
 .hand-name .player-label-text {
