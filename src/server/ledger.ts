@@ -90,8 +90,27 @@ async function loadClubDetails(store: ClubStore, readHash: string): Promise<Omit
   }
 }
 
+function avatarFile(readHash: string, name: string): string {
+  return `avatar/${readHash}/${encodeURIComponent(name)}`
+}
+
 async function loadAvatars(store: ClubStore, readHash: string): Promise<AvatarMap> {
-  return readAvatarMap(await readJson(store, `avatar/${readHash}`))
+  const avatars = readAvatarMap(await readJson(store, `avatar/${readHash}`))
+  const prefix = `avatar/${readHash}/`
+  for (const key of await store.list(prefix)) {
+    const name = decodeURIComponent(key.slice(prefix.length))
+    const image = await store.get(key)
+    if (isAvatarImage(image)) avatars[avatarKey(name)] = image
+  }
+  return avatars
+}
+
+async function migrateLegacyAvatars(store: ClubStore, readHash: string): Promise<void> {
+  const legacy = readAvatarMap(await readJson(store, `avatar/${readHash}`))
+  const names = Object.keys(legacy)
+  if (names.length === 0) return
+  for (const name of names) await store.set(avatarFile(readHash, name), legacy[name])
+  await store.delete(`avatar/${readHash}`)
 }
 
 async function loadClub(store: ClubStore, readHash: string): Promise<ClubRow | null> {
@@ -258,16 +277,20 @@ export async function handleClubRequest(store: ClubStore, body: unknown): Promis
       const name = typeof request.name === 'string' ? request.name.trim() : ''
       const key = avatarKey(name)
       if (!key || key.length > 80) return { ok: false, reason: 'failed' }
-      const avatars = { ...club.avatars }
+      await migrateLegacyAvatars(store, club.readHash)
+      const file = avatarFile(club.readHash, key)
       if (request.image === null || request.image === '') {
-        delete avatars[key]
+        await store.delete(file)
       } else if (isAvatarImage(request.image)) {
-        if (!avatars[key] && Object.keys(avatars).length >= AVATAR_LIMIT) return { ok: false, reason: 'failed' }
-        avatars[key] = request.image
+        const existing = await store.get(file)
+        if (!isAvatarImage(existing)) {
+          const stored = await store.list(`avatar/${club.readHash}/`)
+          if (stored.length >= AVATAR_LIMIT) return { ok: false, reason: 'failed' }
+        }
+        await store.set(file, request.image)
       } else {
         return { ok: false, reason: 'failed' }
       }
-      await store.set(`avatar/${club.readHash}`, JSON.stringify(avatars))
     } else if (request.op === 'save') {
       const game = readStoredGame(request.game)
       if (!game) return { ok: false, reason: 'failed' }

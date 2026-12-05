@@ -165,12 +165,14 @@ export async function createShortShare(input: CreateShareInput): Promise<string 
 
 export async function readShortGameShare(shareId: string): Promise<GameShareSnapshot | null> {
   const result = await post<ReadGameShareResponse>({ op: 'readGameShare', shareId })
-  return result.ok ? { game: result.game, clubName: result.clubName } : null
+  if (!result.ok) return null
+  return result.avatars ? { game: result.game, clubName: result.clubName, avatars: result.avatars } : { game: result.game, clubName: result.clubName }
 }
 
 export async function readShortClubShare(shareId: string): Promise<ClubShareSnapshot | null> {
   const result = await post<ReadClubShareResponse>({ op: 'readClubShare', shareId })
-  return result.ok ? { games: result.games, clubName: result.clubName } : null
+  if (!result.ok) return null
+  return result.avatars ? { games: result.games, clubName: result.clubName, avatars: result.avatars } : { games: result.games, clubName: result.clubName }
 }
 
 function asClub(club: ClubResponse & { ok: true }): ClubRecord {
@@ -193,13 +195,22 @@ export function legacyGames(): Game[] {
   return clubs.length === 1 ? clubs[0].games : []
 }
 
+let avatarWrites: Promise<unknown> = Promise.resolve()
+
 export async function savePlayerAvatar(name: string, image: string | null): Promise<ClubRecord | null> {
-  const token = readToken()
-  if (!token) return null
-  const result = await post({ op: 'setAvatar', token, name, image })
-  if (!result.ok) return null
-  noteClubChange()
-  return rememberClub(asClub(result))
+  const run = avatarWrites.then(async () => {
+    const token = readToken()
+    if (!token) return null
+    const result = await post({ op: 'setAvatar', token, name, image })
+    if (!result.ok) return null
+    noteClubChange()
+    return rememberClub(asClub(result))
+  })
+  avatarWrites = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
 }
 
 export function clearLegacyGames() {

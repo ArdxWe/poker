@@ -184,6 +184,7 @@ export function App() {
   const [confirmingClear, setConfirmingClear] = useState(false)
   const clubScroll = useRef(0)
   const savingGame = useRef(false)
+  const draftPick = useRef(0)
 
   useEffect(() => {
     saveSession(session)
@@ -315,9 +316,35 @@ export function App() {
     }
   }
 
+  async function chooseDraftPhoto(file: File | undefined) {
+    if (!file) return
+    const pick = ++draftPick.current
+    const nameAtPick = draftName
+    try {
+      const image = await readAvatarFile(file)
+      if (pick !== draftPick.current) {
+        const key = avatarKey(nameAtPick)
+        if (!key) return
+        setSession((current) => ({
+          ...current,
+          players: current.players.map((player) =>
+            avatarKey(player.name) === key && !player.avatar ? { ...player, avatar: image } : player,
+          ),
+        }))
+        void persistAvatar(nameAtPick, image)
+        return
+      }
+      setAvatarError('')
+      setDraftAvatar(image)
+    } catch {
+      if (pick === draftPick.current) setAvatarError('Could not use that image. Choose a smaller photo.')
+    }
+  }
+
   function seatPlayer(name: string, avatar?: string | null) {
     const trimmed = name.trim()
     if (!trimmed) return
+    draftPick.current += 1
     const key = trimmed.toLocaleLowerCase()
     const photo = avatar === undefined ? draftAvatar : avatar
     const stored = photo && isAvatarImage(photo) ? photo : undefined
@@ -402,18 +429,21 @@ export function App() {
       const game = recordGame(session, new Date().toISOString(), newId(), gameName)
       if (!game) return
       if (opened) {
+        for (const player of session.players) {
+          if (!player.avatar || !player.name.trim()) continue
+          try {
+            const next = await savePlayerAvatar(player.name, player.avatar)
+            if (next) setOpened(next)
+          } catch {
+            setAvatarError('Could not save a photo.')
+          }
+        }
         const saved = await clubClient.saveGame(opened, game, '')
         if (!saved.ok) {
           setWriteError('Could not save. This game is still here.')
           return
         }
-        let club = saved.club
-        for (const player of session.players) {
-          if (!player.avatar || !player.name.trim()) continue
-          const next = await savePlayerAvatar(player.name, player.avatar)
-          if (next) club = next
-        }
-        setOpened(club)
+        setOpened(saved.club)
         setOffline(false)
       } else {
         setWriteError('Create a club before saving this game.')
@@ -429,7 +459,7 @@ export function App() {
         ...current,
         players: current.players
           .filter((player) => player.name.trim())
-          .map((player) => ({ ...player, buyIns: 1, left: current.oneBuyIn })),
+          .map((player) => ({ id: player.id, name: player.name, buyIns: 1, left: current.oneBuyIn })),
       }))
     } finally {
       savingGame.current = false
@@ -1022,7 +1052,7 @@ export function App() {
                 label="Player photo"
                 caption="Photo"
                 onFile={(file) => {
-                  void chooseAvatar(file, (image) => setDraftAvatar(image))
+                  void chooseDraftPhoto(file)
                 }}
               />
               <input
@@ -1068,7 +1098,20 @@ export function App() {
                         aria-label={`Name for ${player.name || 'player'}`}
                         className="name"
                         value={player.name}
-                        onChange={(event) => updatePlayer(player.id, { name: event.target.value })}
+                        onChange={(event) => {
+                          const nextName = event.target.value
+                          if (!player.avatar && avatarKey(nextName) !== avatarKey(player.name)) {
+                            const carried = photoFor(player.name)
+                            updatePlayer(player.id, carried ? { name: nextName, avatar: carried } : { name: nextName })
+                            return
+                          }
+                          updatePlayer(player.id, { name: nextName })
+                        }}
+                        onBlur={(event) => {
+                          const name = event.target.value.trim()
+                          if (!player.avatar || !name) return
+                          void persistAvatar(name, player.avatar)
+                        }}
                       />
                     </div>
                     <div className="player-buy-ins">

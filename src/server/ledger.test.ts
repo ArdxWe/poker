@@ -132,6 +132,25 @@ test('a player photo is stored beside the club and shown on a share', async () =
   assert.equal(readGame.game.players[0]?.buyIns, 1)
 })
 
+test('overlapping avatar saves keep every photo', async () => {
+  const store = createMemoryClubStore()
+  const created = await handleClubRequest(store, { op: 'create', name: 'Owner', readPassword: 'alpha', games: [sample] })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='
+  const other = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxB='
+  await Promise.all([
+    handleClubRequest(store, { op: 'setAvatar', token: created.token, name: 'Ada', image: jpeg }),
+    handleClubRequest(store, { op: 'setAvatar', token: created.token, name: 'Bea', image: other }),
+  ])
+  const again = await handleClubRequest(store, { op: 'refresh', token: created.token })
+  assert.equal(again.ok, true)
+  if (!again.ok) return
+  assert.equal(again.club.avatars.ada, jpeg)
+  assert.equal(again.club.avatars.bea, other)
+  assert.equal(again.club.games[0]?.players[0]?.net, 200)
+})
+
 test('server names and passwords stay unique', async () => {
   const store = createMemoryClubStore()
   await handleClubRequest(store, {
