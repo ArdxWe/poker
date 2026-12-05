@@ -226,14 +226,17 @@ button:disabled {
   border-top: 1px solid #ffffff33;
 }
 
-.page-header :is(.header-button, .page-tabs button) {
+.page-header .header-button,
+.page-header .page-tabs button {
   border-color: #ffffff45;
   background: #ffffff0d;
   color: inherit;
 }
 
-.page-header :is(.header-button, .page-tabs button):is(:hover, :focus-visible) {
+.page-header .header-button:is(:hover, :focus-visible),
+.page-header .page-tabs button:is(:hover, :focus-visible) {
   background: #ffffff26;
+  color: inherit;
 }
 
 .page-header :is(.header-button, .page-tabs button):focus-visible {
@@ -308,6 +311,7 @@ button:disabled {
 
 .page-header .new-game-action:is(:hover, :focus-visible) {
   background: #f3dba9;
+  color: #392a16;
 }
 
 .page-tools {
