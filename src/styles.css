@@ -1669,6 +1669,27 @@ h1 .when-clock {
   white-space: nowrap;
 }
 
+.standings .standing-name {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 1.15rem;
+  column-gap: 0.4rem;
+}
+
+.standings .standing-name .player-label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.standings .standing-name::after {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  text-align: center;
+}
+
 .hand-name .player-label-text {
   display: -webkit-box;
   overflow: hidden;
