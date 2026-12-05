@@ -48,6 +48,17 @@ import { loadSession, saveSession } from './storage'
 
 const clubClient = createBrowserClubClient()
 
+function historyGameId(): string | null {
+  const id = window.history.state?.pokerGame
+  return typeof id === 'string' && id ? id : null
+}
+
+function clearGameHistoryFlag(): void {
+  if (!historyGameId()) return
+  const { pathname, search, hash } = window.location
+  window.history.replaceState(null, '', `${pathname}${search}${hash}`)
+}
+
 function formatPlayedAt(playedAt: string) {
   const date = new Date(playedAt)
   const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -190,6 +201,9 @@ export function App() {
   const openGameIdRef = useRef<string | null>(null)
   const openSharedGameIdRef = useRef<string | null>(null)
   const ignoreGamePop = useRef(false)
+  const leavingShare = useRef(false)
+  const appliedOwnedHistory = useRef(false)
+  const appliedSharedHistory = useRef(false)
 
   useEffect(() => {
     saveSession(session)
@@ -246,12 +260,24 @@ export function App() {
         ignoreGamePop.current = false
         return
       }
-      if (!openGameIdRef.current && !openSharedGameIdRef.current) return
-      setOpenGameId(null)
-      setOpenSharedGameId(null)
+      if (leavingShare.current) {
+        leavingShare.current = false
+        showClub()
+        return
+      }
+      const id = historyGameId()
+      const sharedClubPage = readShortShareFromLocation()?.kind === 'club'
       setShareFlash('')
       setConfirmingGameId(null)
-      setHistoryOpen(true)
+      if (sharedClubPage) {
+        setOpenSharedGameId(id)
+        setOpenGameId(null)
+      } else {
+        setOpenSharedGameId(null)
+        setOpenGameId(id)
+        if (id) setPage('club')
+      }
+      if (!id) setHistoryOpen(true)
     }
     window.addEventListener('hashchange', onHashChange)
     window.addEventListener('popstate', onPopState)
@@ -266,6 +292,36 @@ export function App() {
     void loadShortShare(sharedView.kind, sharedView.shareId).then((result) => {
       setSharedView((current) => current === sharedView ? result : current)
     })
+  }, [sharedView])
+
+  useEffect(() => {
+    if (appliedOwnedHistory.current) return
+    if (readShortShareFromLocation()?.kind === 'club') return
+    if (!opened) return
+    appliedOwnedHistory.current = true
+    const id = historyGameId()
+    if (!id) return
+    if (opened.games.some((game) => game.id === id)) {
+      setOpenGameId(id)
+      setPage('club')
+      setHistoryOpen(true)
+    } else {
+      clearGameHistoryFlag()
+    }
+  }, [opened])
+
+  useEffect(() => {
+    if (appliedSharedHistory.current) return
+    if (sharedView?.status !== 'ready' || sharedView.kind !== 'club') return
+    appliedSharedHistory.current = true
+    const id = historyGameId()
+    if (!id) return
+    if (sharedView.games.some((game) => game.id === id)) {
+      setOpenSharedGameId(id)
+      setHistoryOpen(true)
+    } else {
+      clearGameHistoryFlag()
+    }
   }, [sharedView])
 
   useLayoutEffect(() => {
@@ -634,6 +690,12 @@ export function App() {
   }
 
   function switchClub() {
+    appliedOwnedHistory.current = true
+    if (historyGameId()) {
+      ignoreGamePop.current = true
+      window.history.back()
+    }
+    setOpenGameId(null)
     setAskingPassword(true)
     setCreating(false)
     setDoorMessage('')
@@ -678,10 +740,13 @@ export function App() {
   function showNewGame() {
     if (booting || !opened) return
     clubScroll.current = 0
-    if (window.history.state?.pokerGame && !window.location.hash) {
+    appliedOwnedHistory.current = true
+    appliedSharedHistory.current = true
+    if (historyGameId() && !window.location.hash) {
       ignoreGamePop.current = true
       window.history.back()
     } else {
+      clearGameHistoryFlag()
       clearShareHash()
     }
     setSharedView(null)
@@ -729,6 +794,12 @@ export function App() {
 
   function closeSharedView() {
     clubScroll.current = 0
+    appliedSharedHistory.current = true
+    if (historyGameId()) {
+      leavingShare.current = true
+      window.history.back()
+      return
+    }
     showClub()
   }
 
