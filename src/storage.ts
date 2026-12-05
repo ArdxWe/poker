@@ -1,3 +1,4 @@
+import { isAvatarImage } from './avatar.ts'
 import { wholeNumber, type Game, type GamePlayer, type Player, type Session } from './ledger.ts'
 
 export const STORAGE_KEY = 'felt.session.v1'
@@ -79,7 +80,7 @@ function normalizeSession(value: unknown): Session {
 
 function normalizePlayer(value: unknown): Player | null {
   if (!value || typeof value !== 'object') return null
-  const record = value as { id?: unknown; name?: unknown; buyIns?: unknown; left?: unknown }
+  const record = value as { id?: unknown; name?: unknown; buyIns?: unknown; left?: unknown; avatar?: unknown }
   const buyIns = wholeNumber(typeof record.buyIns === 'number' ? record.buyIns : -1)
   const left =
     record.left === null
@@ -88,7 +89,8 @@ function normalizePlayer(value: unknown): Player | null {
   if (typeof record.id !== 'string' || buyIns === null) return null
   if (record.left !== null && left === null) return null
   const name = typeof record.name === 'string' ? record.name : ''
-  return { id: record.id, name, buyIns, left }
+  const avatar = isAvatarImage(record.avatar) ? record.avatar : undefined
+  return avatar ? { id: record.id, name, buyIns, left, avatar } : { id: record.id, name, buyIns, left }
 }
 
 function normalizeCachedClub(value: unknown): CachedClub | null {

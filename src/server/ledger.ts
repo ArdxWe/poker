@@ -1,3 +1,4 @@
+import { avatarsFor, avatarKey, isAvatarImage, readAvatarMap, AVATAR_LIMIT, type AvatarMap } from '../avatar.ts'
 import { digestSecret } from '../clubs.ts'
 import type { Game } from '../ledger.ts'
 import {
@@ -28,6 +29,7 @@ type ClubRow = {
   readerId: string
   writerId: string
   games: Game[]
+  avatars: AvatarMap
 }
 
 export type ClubResponse =
@@ -72,7 +74,7 @@ async function loadGame(store: ClubStore, key: string): Promise<Game | null> {
   return readStoredGame(await readJson(store, key))
 }
 
-async function loadClubDetails(store: ClubStore, readHash: string): Promise<Omit<ClubRow, 'games'> | null> {
+async function loadClubDetails(store: ClubStore, readHash: string): Promise<Omit<ClubRow, 'games' | 'avatars'> | null> {
   const parsed = await readJson(store, `club/${readHash}`)
   if (!parsed || typeof parsed !== 'object') return null
   const record = parsed as { id?: unknown; name?: unknown; nameKey?: unknown; readHash?: unknown; writeHash?: unknown }
@@ -88,6 +90,10 @@ async function loadClubDetails(store: ClubStore, readHash: string): Promise<Omit
   }
 }
 
+async function loadAvatars(store: ClubStore, readHash: string): Promise<AvatarMap> {
+  return readAvatarMap(await readJson(store, `avatar/${readHash}`))
+}
+
 async function loadClub(store: ClubStore, readHash: string): Promise<ClubRow | null> {
   const details = await loadClubDetails(store, readHash)
   if (!details) return null
@@ -97,7 +103,7 @@ async function loadClub(store: ClubStore, readHash: string): Promise<ClubRow | n
     const game = await loadGame(store, key)
     if (game) games.push(game)
   }
-  return { ...details, games: byNewest(games) }
+  return { ...details, games: byNewest(games), avatars: await loadAvatars(store, readHash) }
 }
 
 async function openSession(store: ClubStore, readHash: string): Promise<ClubResponse> {
@@ -142,15 +148,21 @@ async function createGameShare(store: ClubStore, session: unknown, gameId: unkno
     loadClubDetails(store, readHash),
   ])
   if (!club || !game || game.id !== gameId) return { ok: false, reason: 'missing' }
-
-  return saveShare(store, 'game', { ...game, clubName: club.name })
+  const avatars = avatarsFor(await loadAvatars(store, readHash), game.players.map((player) => player.name))
+  const snapshot = Object.keys(avatars).length > 0 ? { ...game, clubName: club.name, avatars } : { ...game, clubName: club.name }
+  return saveShare(store, 'game', snapshot)
 }
 
 async function createClubShare(store: ClubStore, session: unknown): Promise<CreateShareResponse> {
   const club = await sessionClub(store, session)
   if (!club) return { ok: false, reason: 'denied' }
   if (club.games.length === 0) return { ok: false, reason: 'empty' }
-  return saveShare(store, 'club', { games: club.games, clubName: club.name })
+  const names = club.games.flatMap((game) => game.players.map((player) => player.name))
+  const avatars = avatarsFor(club.avatars, names)
+  const snapshot = Object.keys(avatars).length > 0
+    ? { games: club.games, clubName: club.name, avatars }
+    : { games: club.games, clubName: club.name }
+  return saveShare(store, 'club', snapshot)
 }
 
 async function readGameShare(store: ClubStore, shareId: unknown): Promise<ReadGameShareResponse> {
@@ -188,6 +200,7 @@ export async function handleClubRequest(store: ClubStore, body: unknown): Promis
     token?: unknown
     game?: unknown
     gameId?: unknown
+    image?: unknown
   }
   if (request.op === 'create') {
     const name = typeof request.name === 'string' ? request.name.trim() : ''
@@ -238,10 +251,24 @@ export async function handleClubRequest(store: ClubStore, body: unknown): Promis
     if (!club || typeof request.token !== 'string') return { ok: false, reason: 'missing' }
     return { ok: true, token: request.token, club }
   }
-  if (request.op === 'unlock' || request.op === 'save' || request.op === 'delete' || request.op === 'import') {
+  if (request.op === 'unlock' || request.op === 'save' || request.op === 'delete' || request.op === 'import' || request.op === 'setAvatar') {
     const club = await sessionClub(store, request.token)
     if (!club || typeof request.token !== 'string') return { ok: false, reason: 'missing' }
-    if (request.op === 'save') {
+    if (request.op === 'setAvatar') {
+      const name = typeof request.name === 'string' ? request.name.trim() : ''
+      const key = avatarKey(name)
+      if (!key || key.length > 80) return { ok: false, reason: 'failed' }
+      const avatars = { ...club.avatars }
+      if (request.image === null || request.image === '') {
+        delete avatars[key]
+      } else if (isAvatarImage(request.image)) {
+        if (!avatars[key] && Object.keys(avatars).length >= AVATAR_LIMIT) return { ok: false, reason: 'failed' }
+        avatars[key] = request.image
+      } else {
+        return { ok: false, reason: 'failed' }
+      }
+      await store.set(`avatar/${club.readHash}`, JSON.stringify(avatars))
+    } else if (request.op === 'save') {
       const game = readStoredGame(request.game)
       if (!game) return { ok: false, reason: 'failed' }
       await store.set(`game/${club.readHash}/${game.id}`, JSON.stringify(game))

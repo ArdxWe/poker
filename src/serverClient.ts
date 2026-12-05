@@ -1,3 +1,4 @@
+import { readAvatarMap } from './avatar'
 import { browserClubs, type ClubRecord } from './clubs'
 import { CloudOfflineError, type ClientCreateResult, type ClubClient, type WriteResult } from './cloud'
 import type { Game } from './ledger'
@@ -109,7 +110,7 @@ function readStoredClub(storage: Storage): ClubRecord | null {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
     const club = parsed as ClubRecord
     if (typeof club.name !== 'string' || !club.name || !Array.isArray(club.games)) return null
-    return club
+    return { ...club, avatars: readAvatarMap(club.avatars) }
   } catch {
     return null
   }
@@ -190,6 +191,15 @@ export function legacyGames(): Game[] {
   if (remembered && remembered.games.length > 0) return remembered.games
   const clubs = browserClubs.list()
   return clubs.length === 1 ? clubs[0].games : []
+}
+
+export async function savePlayerAvatar(name: string, image: string | null): Promise<ClubRecord | null> {
+  const token = readToken()
+  if (!token) return null
+  const result = await post({ op: 'setAvatar', token, name, image })
+  if (!result.ok) return null
+  noteClubChange()
+  return rememberClub(asClub(result))
 }
 
 export function clearLegacyGames() {

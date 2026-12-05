@@ -1,3 +1,4 @@
+import { readAvatarMap, type AvatarMap } from './avatar.ts'
 import { wholeNumber, type Game, type GamePlayer } from './ledger.ts'
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -59,8 +60,17 @@ const CLUB_TOKEN_LIMIT = 60000
 export const SHARE_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/
 export type ShareKind = 'game' | 'club'
 type ShareContext = { clubName?: string }
-export type GameShareSnapshot = ShareContext & { game: Game }
-export type ClubShareSnapshot = ShareContext & { games: Game[] }
+export type GameShareSnapshot = ShareContext & { game: Game; avatars?: AvatarMap }
+export type ClubShareSnapshot = ShareContext & { games: Game[]; avatars?: AvatarMap }
+
+function readSnapshotAvatars(value: unknown): AvatarMap {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return readAvatarMap((value as { avatars?: unknown }).avatars)
+}
+
+function withAvatars<T extends object>(snapshot: T, avatars: AvatarMap): T & { avatars?: AvatarMap } {
+  return Object.keys(avatars).length > 0 ? { ...snapshot, avatars } : snapshot
+}
 
 function readShareContext(value: unknown): ShareContext {
   const name = (value as { clubName?: unknown } | null)?.clubName
@@ -70,7 +80,8 @@ function readShareContext(value: unknown): ShareContext {
 
 export function readGameShareSnapshot(value: unknown): GameShareSnapshot | null {
   const game = parseSharedGame(value)
-  return game ? { game, ...readShareContext(value) } : null
+  if (!game) return null
+  return withAvatars({ game, ...readShareContext(value) }, readSnapshotAvatars(value))
 }
 
 export function readClubShareSnapshot(value: unknown): ClubShareSnapshot | null {
@@ -80,7 +91,8 @@ export function readClubShareSnapshot(value: unknown): ClubShareSnapshot | null 
     const game = parseSharedGame(entry)
     return game ? [game] : []
   })
-  return games.length > 0 ? { games, ...readShareContext(value) } : null
+  if (games.length === 0) return null
+  return withAvatars({ games, ...readShareContext(value) }, readSnapshotAvatars(value))
 }
 
 export function newShareId(): string {

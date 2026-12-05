@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { avatarInitials, avatarKey, isAvatarImage, readAvatarFile } from './avatar'
 import {
   chipsLeft,
   formatAmount,
@@ -40,6 +41,7 @@ import {
   pendingPassword,
   readShortClubShare,
   readShortGameShare,
+  savePlayerAvatar,
   type CreateShareInput,
 } from './serverClient'
 import { loadSession, saveSession } from './storage'
@@ -51,6 +53,42 @@ function formatPlayedAt(playedAt: string) {
   const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   const clock = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   return `${day}, ${clock}`
+}
+
+function PlayerAvatar({ name, src }: { name: string; src?: string }) {
+  if (src) return <img className="avatar" src={src} alt="" />
+  return <span className="avatar" aria-hidden="true">{avatarInitials(name)}</span>
+}
+
+function AvatarPicker({
+  name,
+  src,
+  label,
+  caption,
+  onFile,
+}: {
+  name: string
+  src?: string
+  label: string
+  caption?: string
+  onFile: (file: File | undefined) => void
+}) {
+  return (
+    <label className="avatar-picker">
+      <PlayerAvatar name={name} src={src} />
+      {caption ? <span>{caption}</span> : null}
+      <input
+        type="file"
+        accept="image/*"
+        aria-label={label}
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.currentTarget.value = ''
+          onFile(file)
+        }}
+      />
+    </label>
+  )
 }
 
 function PlayedAt({ playedAt }: { playedAt: string }) {
@@ -139,6 +177,8 @@ export function App() {
   })
   const [copiedPassword, setCopiedPassword] = useState(false)
   const [draftName, setDraftName] = useState('')
+  const [draftAvatar, setDraftAvatar] = useState<string | null>(null)
+  const [avatarError, setAvatarError] = useState('')
   const [gameName, setGameName] = useState('')
   const [namingGame, setNamingGame] = useState(false)
   const [confirmingClear, setConfirmingClear] = useState(false)
@@ -238,23 +278,64 @@ export function App() {
     setSession((current) => ({ ...current, oneBuyIn: parsed }))
   }
 
-  function seatPlayer(name: string) {
+  function photoFor(name: string): string | undefined {
+    const key = avatarKey(name)
+    if (sharedView?.status !== 'ready') {
+      const seated = session.players.find((player) => avatarKey(player.name) === key && player.avatar)
+      if (seated?.avatar) return seated.avatar
+    }
+    const map = sharedView?.status === 'ready' ? sharedView.avatars : opened?.avatars
+    return map?.[key]
+  }
+
+  async function persistAvatar(name: string, image: string) {
+    if (!opened || !isAvatarImage(image)) return
+    try {
+      const club = await savePlayerAvatar(name, image)
+      if (!club) {
+        setAvatarError('Could not save that photo.')
+        return
+      }
+      setOpened(club)
+      setOffline(false)
+      setAvatarError('')
+    } catch {
+      setAvatarError('Could not save that photo.')
+    }
+  }
+
+  async function chooseAvatar(file: File | undefined, apply: (image: string) => void) {
+    if (!file) return
+    try {
+      const image = await readAvatarFile(file)
+      setAvatarError('')
+      apply(image)
+    } catch {
+      setAvatarError('Could not use that image. Choose a smaller photo.')
+    }
+  }
+
+  function seatPlayer(name: string, avatar?: string | null) {
     const trimmed = name.trim()
     if (!trimmed) return
     const key = trimmed.toLocaleLowerCase()
+    const photo = avatar === undefined ? draftAvatar : avatar
+    const stored = photo && isAvatarImage(photo) ? photo : undefined
     setSession((current) => {
       if (current.players.some((player) => player.name.trim().toLocaleLowerCase() === key)) return current
       return {
         ...current,
         players: [
           ...current.players,
-          { id: newId(), name: trimmed, buyIns: 1, left: null },
+          { id: newId(), name: trimmed, buyIns: 1, left: null, ...(stored ? { avatar: stored } : {}) },
         ],
       }
     })
     setDraftName('')
+    setDraftAvatar(null)
     setNamingGame(false)
     setConfirmingClear(false)
+    if (stored) void persistAvatar(trimmed, stored)
   }
 
   function addPlayer(event: FormEvent) {
@@ -262,7 +343,7 @@ export function App() {
     seatPlayer(draftName)
   }
 
-  function updatePlayer(id: string, patch: { buyIns?: number; left?: number | null; name?: string }) {
+  function updatePlayer(id: string, patch: { buyIns?: number; left?: number | null; name?: string; avatar?: string }) {
     setSession((current) => ({
       ...current,
       players: current.players.map((player) => (player.id === id ? { ...player, ...patch } : player)),
@@ -326,7 +407,13 @@ export function App() {
           setWriteError('Could not save. This game is still here.')
           return
         }
-        setOpened(saved.club)
+        let club = saved.club
+        for (const player of session.players) {
+          if (!player.avatar || !player.name.trim()) continue
+          const next = await savePlayerAvatar(player.name, player.avatar)
+          if (next) club = next
+        }
+        setOpened(club)
         setOffline(false)
       } else {
         setWriteError('Create a club before saving this game.')
@@ -682,7 +769,10 @@ export function App() {
               const tone = player.net > 0 ? 'up' : player.net < 0 ? 'down' : 'even'
               return (
                 <li key={player.name.toLocaleLowerCase()}>
-                  <span className="hand-name" title={player.name}>{player.name}</span>
+                  <span className="hand-name" title={player.name}>
+                    <PlayerAvatar name={player.name} src={photoFor(player.name)} />
+                    <span className="player-label-text">{player.name}</span>
+                  </span>
                   <span className="hand-qty">{player.buyIns}</span>
                   <span className="hand-qty">{formatAmount(player.left)}</span>
                   <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
@@ -816,7 +906,10 @@ export function App() {
                     const tone = row.net > 0 ? 'up' : row.net < 0 ? 'down' : 'even'
                     return (
                       <li key={row.name.toLocaleLowerCase()}>
-                        <span className="standing-name">{row.name}</span>
+                        <span className="standing-name">
+                          <PlayerAvatar name={row.name} src={photoFor(row.name)} />
+                          <span className="player-label-text">{row.name}</span>
+                        </span>
                         <span className="games-played">{row.games}</span>
                         <span className={tone}>{formatSigned(row.net)}</span>
                       </li>
@@ -912,7 +1005,10 @@ export function App() {
                 <select
                   aria-label="Saved players"
                   value=""
-                  onChange={(event) => seatPlayer(event.target.value)}
+                  onChange={(event) => {
+                    setDraftAvatar(null)
+                    seatPlayer(event.target.value, null)
+                  }}
                 >
                   <option value="">Saved players</option>
                   {availableNames.map((name) => (
@@ -920,6 +1016,15 @@ export function App() {
                   ))}
                 </select>
               )}
+              <AvatarPicker
+                name={draftName || 'Player'}
+                src={draftAvatar ?? undefined}
+                label="Player photo"
+                caption="Photo"
+                onFile={(file) => {
+                  void chooseAvatar(file, (image) => setDraftAvatar(image))
+                }}
+              />
               <input
                 aria-label="Player name"
                 placeholder="Player name"
@@ -928,6 +1033,7 @@ export function App() {
               />
               <button type="submit">Add</button>
             </form>
+            {avatarError ? <p className="share-note" role="alert">{avatarError}</p> : null}
           </div>
 
           <div className="ledger" hidden={session.players.length === 0}>
@@ -946,12 +1052,25 @@ export function App() {
                 const tone = net === null ? 'even' : net > 0 ? 'up' : net < 0 ? 'down' : 'even'
                 return (
                   <li key={player.id} className="player">
-                    <input
-                      aria-label={`Name for ${player.name || 'player'}`}
-                      className="name"
-                      value={player.name}
-                      onChange={(event) => updatePlayer(player.id, { name: event.target.value })}
-                    />
+                    <div className="player-name">
+                      <AvatarPicker
+                        name={player.name || 'Player'}
+                        src={player.avatar ?? photoFor(player.name)}
+                        label={`Photo for ${player.name || 'player'}`}
+                        onFile={(file) => {
+                          void chooseAvatar(file, (image) => {
+                            updatePlayer(player.id, { avatar: image })
+                            if (player.name.trim()) void persistAvatar(player.name, image)
+                          })
+                        }}
+                      />
+                      <input
+                        aria-label={`Name for ${player.name || 'player'}`}
+                        className="name"
+                        value={player.name}
+                        onChange={(event) => updatePlayer(player.id, { name: event.target.value })}
+                      />
+                    </div>
                     <div className="player-buy-ins">
                       <span className="player-label" aria-hidden="true">Buy-ins</span>
                       <div className="stepper">

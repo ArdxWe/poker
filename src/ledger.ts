@@ -4,6 +4,8 @@ export type Player = {
   buyIns: number
   /** Chips left. `null` is not counted yet: no net, and omitted from the result. */
   left: number | null
+  /** Small jpeg data URL. Omitted when the player has no photo. */
+  avatar?: string
 }
 
 export type Session = {
