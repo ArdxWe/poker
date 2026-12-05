@@ -874,7 +874,16 @@ h1 .when-clock {
   .columns,
   .players,
   .player {
-    display: contents;
+    min-width: 0;
+  }
+
+  .columns {
+    padding-inline: 0;
+  }
+
+  .player {
+    padding: 0.35rem 0 0.4rem;
+    border-top: 1px solid var(--line);
   }
 
   .columns span {
@@ -889,8 +898,7 @@ h1 .when-clock {
   .player > * {
     align-self: center;
     min-width: 0;
-    padding-block: 0.45rem;
-    box-shadow: inset 0 -1px 0 var(--line);
+    box-shadow: none;
   }
 
   .player .player-name {
