@@ -884,18 +884,13 @@ export function App() {
   const showClubNav = opened !== null && !booting && !isSharedView && !showingDoor && !showingPassword
   const canShareClub = showClubNav && page === 'club' && !displayedGame && club.length > 0
   const canGoBack = Boolean(displayedGame && (openGame || sharedClubGame))
+  const enteringGame = showClubNav && page === 'game'
 
   return (
     <main className="sheet">
       <div className="frame">
       <header className="page-header">
         <div className="page-heading">
-          {canGoBack ? (
-            <button type="button" className="back-button" onClick={backFromGame}>
-              <span aria-hidden="true">‹</span>
-              Back
-            </button>
-          ) : null}
           <div className="page-title">
             <h1>
               {displayedGame ? (
@@ -915,17 +910,16 @@ export function App() {
           </div>
         </div>
         {showClubNav ? (
-          <div className="page-nav club-nav">
-            <nav className="page-tabs" aria-label="Club navigation">
-              {canGoBack ? null : (
-                <button type="button" aria-current={page === 'club' ? 'page' : undefined} onClick={showClub}>
-                  My club
-                </button>
-              )}
-              <button type="button" aria-current={page === 'game' ? 'page' : undefined} onClick={showNewGame}>
-                New game
+          <div className="page-nav">
+            {enteringGame || canGoBack ? (
+              <button type="button" className="header-button club-back-action" onClick={canGoBack ? backFromGame : showClub}>
+                <span aria-hidden="true">‹ </span>Back
               </button>
-            </nav>
+            ) : !displayedGame ? (
+              <button type="button" className="header-button new-game-action" onClick={showNewGame}>
+                <span aria-hidden="true">+ </span>New game
+              </button>
+            ) : null}
             <div className="page-tools">
               {displayedGame || canShareClub ? (
                 <button
@@ -937,9 +931,11 @@ export function App() {
                   {shareLabel(displayedGame ? 'open' : 'club', 'Share')}
                 </button>
               ) : null}
-              <button type="button" className="header-button" aria-label="Switch club" onClick={switchClub}>
-                Switch<span className="switch-suffix"> club</span>
-              </button>
+              {!displayedGame ? (
+                <button type="button" className="header-button" aria-label="Switch club" onClick={switchClub}>
+                  Switch<span className="switch-suffix"> club</span>
+                </button>
+              ) : null}
             </div>
           </div>
         ) : showingDoor ? (
@@ -958,13 +954,15 @@ export function App() {
           </div>
         ) : isSharedView ? (
           <div className="page-nav">
-            {sharedClub ? (
+            {canGoBack ? (
+              <button type="button" className="header-button club-back-action" onClick={backFromGame}>
+                <span aria-hidden="true">‹ </span>Back
+              </button>
+            ) : sharedClub ? (
               <nav className="page-tabs" aria-label="Shared club navigation">
-                {canGoBack ? null : (
-                  <button type="button" aria-current="page" onClick={showSharedClub}>
-                    Overview
-                  </button>
-                )}
+                <button type="button" aria-current="page" onClick={showSharedClub}>
+                  Overview
+                </button>
               </nav>
             ) : sharedGame && sharedClubName ? (
               <p className="game-club-name">{sharedClubName}</p>
@@ -1106,9 +1104,6 @@ export function App() {
               <div className="panel club-empty">
                 <span className="club-empty-suit" aria-hidden="true">♣︎</span>
                 <h2>No games yet</h2>
-                <button type="button" className="record" onClick={showNewGame}>
-                  New game
-                </button>
               </div>
             ) : (
               <p className="empty">No games yet</p>
