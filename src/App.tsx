@@ -48,6 +48,22 @@ import { loadSession, saveSession } from './storage'
 
 const clubClient = createBrowserClubClient()
 
+function historyGameId(): string | null {
+  const id = window.history.state?.pokerGame
+  return typeof id === 'string' && id ? id : null
+}
+
+function locationSharesClub(): boolean {
+  if (readShortShareFromLocation()?.kind === 'club') return true
+  return readClubTokenFromLocation() !== null
+}
+
+function clearGameHistoryFlag(): void {
+  if (!historyGameId()) return
+  const { pathname, search, hash } = window.location
+  window.history.replaceState(null, '', `${pathname}${search}${hash}`)
+}
+
 function formatPlayedAt(playedAt: string) {
   const date = new Date(playedAt)
   const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -187,6 +203,11 @@ export function App() {
   const draftPick = useRef(0)
   const draftPhoto = useRef<{ pick: number; playerId?: string; name?: string; image?: string } | null>(null)
   const failedAvatarSaves = useRef(new Map<string, string>())
+  const openGameIdRef = useRef<string | null>(null)
+  const openSharedGameIdRef = useRef<string | null>(null)
+  const leavingShare = useRef(false)
+  const appliedOwnedHistory = useRef(false)
+  const appliedSharedHistory = useRef(false)
 
   useEffect(() => {
     saveSession(session)
@@ -238,8 +259,44 @@ export function App() {
       setOpenSharedGameId(null)
       setConfirmingGameId(null)
     }
+    function onPopState() {
+      if (leavingShare.current) {
+        leavingShare.current = false
+        showClub()
+        return
+      }
+      const id = historyGameId()
+      if (id) {
+        setShareFlash('')
+        setConfirmingGameId(null)
+        if (locationSharesClub()) {
+          setOpenSharedGameId(id)
+          setOpenGameId(null)
+        } else {
+          setOpenSharedGameId(null)
+          setOpenGameId(id)
+          setPage('club')
+        }
+        return
+      }
+      const gameWasOpen = Boolean(openGameIdRef.current || openSharedGameIdRef.current)
+      if (!gameWasOpen) {
+        setPage((current) => current === 'game' ? 'club' : current)
+        return
+      }
+      setOpenGameId(null)
+      setOpenSharedGameId(null)
+      setShareFlash('')
+      setConfirmingGameId(null)
+      setHistoryOpen(true)
+      setPage('club')
+    }
     window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
+    window.addEventListener('popstate', onPopState)
+    return () => {
+      window.removeEventListener('hashchange', onHashChange)
+      window.removeEventListener('popstate', onPopState)
+    }
   }, [])
 
   useEffect(() => {
@@ -247,6 +304,36 @@ export function App() {
     void loadShortShare(sharedView.kind, sharedView.shareId).then((result) => {
       setSharedView((current) => current === sharedView ? result : current)
     })
+  }, [sharedView])
+
+  useEffect(() => {
+    if (appliedOwnedHistory.current) return
+    if (locationSharesClub()) return
+    if (!opened) return
+    appliedOwnedHistory.current = true
+    const id = historyGameId()
+    if (!id) return
+    if (opened.games.some((game) => game.id === id)) {
+      setOpenGameId(id)
+      setPage('club')
+      setHistoryOpen(true)
+    } else {
+      clearGameHistoryFlag()
+    }
+  }, [opened])
+
+  useEffect(() => {
+    if (appliedSharedHistory.current) return
+    if (sharedView?.status !== 'ready' || sharedView.kind !== 'club') return
+    appliedSharedHistory.current = true
+    const id = historyGameId()
+    if (!id) return
+    if (sharedView.games.some((game) => game.id === id)) {
+      setOpenSharedGameId(id)
+      setHistoryOpen(true)
+    } else {
+      clearGameHistoryFlag()
+    }
   }, [sharedView])
 
   useLayoutEffect(() => {
@@ -263,6 +350,8 @@ export function App() {
   const sharedClubName = sharedView?.status === 'ready' ? sharedView.clubName : undefined
   const openGame = club.find((game) => game.id === openGameId) ?? null
   const sharedClubGame = sharedClub?.find((game) => game.id === openSharedGameId) ?? null
+  openGameIdRef.current = openGameId
+  openSharedGameIdRef.current = openSharedGameId
   const shownClub = sharedClub ?? club
   const ranks = standings(shownClub)
   const roster = standings(club).map((row) => row.name)
@@ -613,6 +702,9 @@ export function App() {
   }
 
   function switchClub() {
+    appliedOwnedHistory.current = true
+    clearGameHistoryFlag()
+    setOpenGameId(null)
     setAskingPassword(true)
     setCreating(false)
     setDoorMessage('')
@@ -657,9 +749,12 @@ export function App() {
   function showNewGame() {
     if (booting || !opened) return
     clubScroll.current = 0
+    appliedOwnedHistory.current = true
+    appliedSharedHistory.current = true
+    clearGameHistoryFlag()
+    clearShareHash()
     setSharedView(null)
     setOpenSharedGameId(null)
-    clearShareHash()
     setShareFlash('')
     setOpenGameId(null)
     setPage('game')
@@ -670,22 +765,45 @@ export function App() {
     setConfirmingGameId(null)
     if (sharedClub) {
       setOpenSharedGameId(id)
-      return
+    } else {
+      setSharedView(null)
+      clearShareHash()
+      setShareFlash('')
+      setOpenGameId(id)
+      setPage('club')
     }
-    setSharedView(null)
-    clearShareHash()
-    setShareFlash('')
-    setOpenGameId(id)
-    setPage('club')
+    if (window.history.state?.pokerGame !== id) window.history.pushState({ pokerGame: id }, '')
   }
 
   function showSharedClub() {
+    if (window.history.state?.pokerGame && openSharedGameIdRef.current) {
+      window.history.back()
+      return
+    }
     setOpenSharedGameId(null)
     setShareFlash('')
   }
 
+  function backFromGame() {
+    if (window.history.state?.pokerGame) {
+      window.history.back()
+      return
+    }
+    setOpenGameId(null)
+    setOpenSharedGameId(null)
+    setShareFlash('')
+    setConfirmingGameId(null)
+    setHistoryOpen(true)
+  }
+
   function closeSharedView() {
     clubScroll.current = 0
+    appliedSharedHistory.current = true
+    if (historyGameId()) {
+      leavingShare.current = true
+      window.history.back()
+      return
+    }
     showClub()
   }
 
@@ -765,6 +883,8 @@ export function App() {
   const gameTotalTone = gameTotal > 0 ? 'up' : gameTotal < 0 ? 'down' : 'even'
   const showClubNav = opened !== null && !booting && !isSharedView && !showingDoor && !showingPassword
   const canShareClub = showClubNav && page === 'club' && !displayedGame && club.length > 0
+  const canGoBack = Boolean(displayedGame && (openGame || sharedClubGame))
+  const enteringGame = showClubNav && page === 'game'
 
   return (
     <main className="sheet">
@@ -790,15 +910,16 @@ export function App() {
           </div>
         </div>
         {showClubNav ? (
-          <div className="page-nav club-nav">
-            <nav className="page-tabs" aria-label="Club navigation">
-              <button type="button" aria-current={page === 'club' ? (displayedGame ? 'location' : 'page') : undefined} onClick={showClub}>
-                My club
+          <div className="page-nav">
+            {enteringGame || canGoBack ? (
+              <button type="button" className="header-button club-back-action" onClick={canGoBack ? backFromGame : showClub}>
+                <span aria-hidden="true">‹ </span>Back
               </button>
-              <button type="button" aria-current={page === 'game' ? 'page' : undefined} onClick={showNewGame}>
-                New game
+            ) : !displayedGame ? (
+              <button type="button" className="header-button new-game-action" onClick={showNewGame}>
+                <span aria-hidden="true">+ </span>New game
               </button>
-            </nav>
+            ) : null}
             <div className="page-tools">
               {displayedGame || canShareClub ? (
                 <button
@@ -810,9 +931,11 @@ export function App() {
                   {shareLabel(displayedGame ? 'open' : 'club', 'Share')}
                 </button>
               ) : null}
-              <button type="button" className="header-button" aria-label="Switch club" onClick={switchClub}>
-                Switch<span className="switch-suffix"> club</span>
-              </button>
+              {!displayedGame ? (
+                <button type="button" className="header-button" aria-label="Switch club" onClick={switchClub}>
+                  Switch<span className="switch-suffix"> club</span>
+                </button>
+              ) : null}
             </div>
           </div>
         ) : showingDoor ? (
@@ -831,9 +954,13 @@ export function App() {
           </div>
         ) : isSharedView ? (
           <div className="page-nav">
-            {sharedClub ? (
+            {canGoBack ? (
+              <button type="button" className="header-button club-back-action" onClick={backFromGame}>
+                <span aria-hidden="true">‹ </span>Back
+              </button>
+            ) : sharedClub ? (
               <nav className="page-tabs" aria-label="Shared club navigation">
-                <button type="button" aria-current={displayedGame ? 'location' : 'page'} onClick={showSharedClub}>
+                <button type="button" aria-current="page" onClick={showSharedClub}>
                   Overview
                 </button>
               </nav>
@@ -977,9 +1104,6 @@ export function App() {
               <div className="panel club-empty">
                 <span className="club-empty-suit" aria-hidden="true">♣︎</span>
                 <h2>No games yet</h2>
-                <button type="button" className="record" onClick={showNewGame}>
-                  New game
-                </button>
               </div>
             ) : (
               <p className="empty">No games yet</p>

@@ -1,17 +1,18 @@
 :root {
-  color: #1c1814;
-  background: #f7f2ea;
+  color: #232c3b;
+  background: #f2f3f6;
   font-family: "Avenir Next", "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.4;
-  --ink: #1c1814;
-  --muted: #746b62;
-  --line: #e6d9c8;
-  --paper: #f7f2ea;
-  --card: #fffcf8;
-  --felt: #176b3f;
-  --felt-deep: #0e4a2b;
-  --felt-soft: #eaf2e9;
+  --ink: #232c3b;
+  --muted: #566273;
+  --line: #dce2eb;
+  --paper: #f2f3f6;
+  --card: #fffefa;
+  --felt: #305786;
+  --felt-deep: #203b60;
+  --felt-soft: #e8eef7;
+  --surface-shadow: 0 2px 4px #23334e0a, 0 12px 28px #23334e0a;
   --danger: #b42318;
   --danger-deep: #7a1610;
   --control-height: 2.75rem;
@@ -203,7 +204,12 @@ button:disabled {
 .page-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.65rem;
+  gap: 0.85rem;
+  padding: clamp(0.9rem, 3vw, 1.65rem);
+  border-radius: 1.2rem;
+  background: radial-gradient(ellipse at top right, #365679, transparent 68%), #182b45;
+  color: #fffefa;
+  box-shadow: 0 10px 26px #182b4526;
 }
 
 .page-heading,
@@ -216,12 +222,29 @@ button:disabled {
 }
 
 .page-nav {
-  padding-bottom: 0.45rem;
-  border-bottom: 1px solid var(--line);
+  padding-top: 0.7rem;
+  border-top: 1px solid #ffffff33;
 }
 
-.club-nav {
-  flex-wrap: wrap;
+.page-header .header-button,
+.page-header .page-tabs button {
+  border-color: #ffffff45;
+  background: #ffffff0d;
+  color: inherit;
+}
+
+.page-header .header-button:is(:hover, :focus-visible),
+.page-header .page-tabs button:is(:hover, :focus-visible) {
+  background: #ffffff26;
+  color: inherit;
+}
+
+.page-header :is(.header-button, .page-tabs button):focus-visible {
+  outline-color: #e0eafa;
+}
+
+.page-header .game-club-name {
+  color: #d4e2f4;
 }
 
 .page-tabs {
@@ -253,12 +276,6 @@ button:disabled {
   color: var(--ink);
 }
 
-.page-tabs button[aria-current] {
-  border-color: #d2e2d3;
-  background: var(--felt-soft);
-  color: var(--felt-deep);
-}
-
 .header-button {
   flex: 0 0 6.25rem;
   margin-inline-start: auto;
@@ -267,6 +284,34 @@ button:disabled {
 .header-button,
 .pass-copy {
   border-color: var(--line);
+}
+
+.new-game-action,
+.club-back-action {
+  flex: 0 0 auto;
+  margin: 0;
+  padding-inline: 0.75rem;
+}
+
+.page-header .page-tabs button[aria-current] {
+  border-color: transparent;
+  background: #dce9fa;
+  color: #1c3554;
+}
+
+.page-header .page-tabs button[aria-current]:is(:hover, :focus-visible) {
+  background: #edf4fe;
+}
+
+.page-header .new-game-action {
+  border-color: transparent;
+  background: #e8c78a;
+  color: #392a16;
+}
+
+.page-header .new-game-action:is(:hover, :focus-visible) {
+  background: #f3dba9;
+  color: #392a16;
 }
 
 .page-tools {
@@ -285,6 +330,7 @@ button:disabled {
 .page-tools .share-action {
   width: 4.25rem;
   border-color: transparent;
+  background: transparent;
 }
 
 .page-title {
@@ -297,10 +343,9 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: clamp(1.4rem, 4.2vw, 1.8rem);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
+  font: 500 clamp(1.8rem, 5vw, 2.75rem) / 1.25 Georgia, serif;
+  letter-spacing: -0.035em;
+  padding-bottom: 0.08em;
 }
 
 .game-club-name {
@@ -358,7 +403,7 @@ h1 .when-clock {
 .nav-link:hover,
 .nav-link:focus-visible {
   background: #fff;
-  border-color: #b7d2c4;
+  border-color: #b9cbe2;
 }
 
 .nav-link:active {
@@ -436,10 +481,10 @@ h1 .when-clock {
 .add input,
 .add select,
 .game-name input {
-  border: 1.5px solid #e3d5c4;
+  border: 1.5px solid var(--line);
   border-radius: 0.7rem;
   background: var(--card);
-  box-shadow: inset 0 1px 2px rgba(60, 40, 20, 0.04);
+  box-shadow: inset 0 1px 2px #23334e0a;
 }
 
 .unit input,
@@ -589,7 +634,7 @@ h1 .when-clock {
   width: 2.6rem;
   min-width: 0;
   padding: 0.2rem 0.15rem;
-  border: 1.5px solid #e3d5c4;
+  border: 1.5px solid var(--line);
   border-radius: 0.55rem;
   background: #fff;
   font-variant-numeric: tabular-nums;
@@ -676,7 +721,7 @@ h1 .when-clock {
 }
 
 .record:hover:not(:disabled) {
-  background: #125833;
+  background: var(--felt-deep);
 }
 
 .record:active:not(:disabled),
@@ -690,10 +735,10 @@ h1 .when-clock {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.6rem;
   margin: 1.35rem 0 0;
-  padding: 0.75rem;
+  padding: 0.9rem;
   border: 1px solid var(--line);
   border-radius: 0.8rem;
-  background: var(--card);
+  background: var(--felt-soft);
 }
 
 .summary div {
@@ -944,7 +989,7 @@ h1 .when-clock {
 
 .clear:hover:not(:disabled),
 .cancel:hover {
-  background: #f4ece3;
+  background: var(--felt-soft);
 }
 
 .clear:active:not(:disabled),
@@ -1014,12 +1059,12 @@ h1 .when-clock {
 .back:hover,
 .back:focus-visible {
   background: #fff;
-  border-color: #b7d2c4;
+  border-color: #b9cbe2;
 }
 
 .share:hover,
 .share:focus-visible {
-  background: #125833;
+  background: var(--felt-deep);
 }
 
 .back:active,
@@ -1047,11 +1092,14 @@ h1 .when-clock {
   font-weight: 600;
 }
 
-.panel {
+.panel,
+.board,
+.history {
   padding: clamp(1rem, 4vw, 1.65rem);
   border: 1px solid var(--line);
   border-radius: 1rem;
   background: var(--card);
+  box-shadow: var(--surface-shadow);
 }
 
 .door,
@@ -1069,8 +1117,15 @@ h1 .when-clock {
 
 .game-setup {
   display: grid;
-  gap: 0.75rem;
-  padding: 0.85rem;
+  gap: 1rem;
+}
+
+.game-page .ledger {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--card);
+  box-shadow: var(--surface-shadow);
 }
 
 .door label,
@@ -1108,7 +1163,7 @@ h1 .when-clock {
 .save-name input {
   min-height: var(--control-height);
   padding: 0.5rem 0.75rem;
-  border: 1.5px solid #e3d5c4;
+  border: 1.5px solid var(--line);
   border-radius: 0.7rem;
   background: #fff;
   font-size: 1.05rem;
@@ -1189,7 +1244,7 @@ h1 .when-clock {
   flex: 1 1 12rem;
   min-height: 2.55rem;
   padding: 0.5rem 0.75rem;
-  border: 1.5px solid #e3d5c4;
+  border: 1.5px solid var(--line);
   border-radius: 0.7rem;
   background: #fff;
   font-size: 1.05rem;
@@ -1243,16 +1298,16 @@ h1 .when-clock {
   line-height: 1.2;
 }
 
-.club-empty .record {
-  margin-top: 0.35rem;
-}
-
 .club > h2:not(:first-child) {
   margin-top: 1.6rem;
 }
 
-.board + .board {
-  border-top: 1px solid var(--line);
+.club {
+  gap: 1.5rem;
+}
+
+.board {
+  padding-block: 0.55rem;
 }
 
 .standings,
@@ -1294,7 +1349,7 @@ h1 .when-clock {
 .standings-head h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 1rem;
+  font-size: 1.1rem;
 }
 
 .history-toggle {
@@ -1314,6 +1369,10 @@ h1 .when-clock {
 
 .history-toggle[aria-expanded='true'] {
   border-bottom: 1px solid var(--line);
+}
+
+.history-toggle:hover {
+  color: var(--felt);
 }
 
 .history-caret {
@@ -1618,6 +1677,7 @@ h1 .when-clock {
 
 .history {
   gap: 0;
+  padding-inline: clamp(0.65rem, 3vw, 1.4rem);
 }
 
 .hand-head,
