@@ -333,7 +333,7 @@ export function App() {
         return { ...player, avatar: image }
       }),
     }))
-    if (attached && seatedName.trim() && !opened?.avatars?.[avatarKey(seatedName)]) void persistAvatar(seatedName, image)
+    if (attached && seatedName.trim()) void persistAvatar(seatedName, image)
   }
 
   async function chooseDraftPhoto(file: File | undefined) {
@@ -475,8 +475,6 @@ export function App() {
             if (failedAvatarSaves.current.get(key) === player.avatar) failedAvatarSaves.current.delete(key)
             continue
           }
-          // A different club photo stays put. Retry only a picture this session failed to store.
-          if (stored && failedAvatarSaves.current.get(key) !== player.avatar) continue
           try {
             const next = await savePlayerAvatar(player.name, player.avatar)
             if (next) {
