@@ -860,7 +860,7 @@ h1 .when-clock {
 
   .ledger {
     display: grid;
-    grid-template-columns: minmax(max-content, auto) 4.5rem 5.4rem 5rem 1.35rem;
+    grid-template-columns: minmax(max-content, auto) max-content 5.4rem 5rem 2rem;
     align-items: center;
     column-gap: 0.35rem;
     row-gap: 0;
@@ -959,9 +959,9 @@ h1 .when-clock {
 
   .player .stepper {
     display: grid;
-    grid-template-columns: 1.45rem minmax(0, 1fr) 1.45rem;
+    grid-template-columns: 1.45rem 3.2ch 1.45rem;
     gap: 0.08rem;
-    width: 100%;
+    width: max-content;
     padding: 0.1rem;
   }
 
@@ -973,7 +973,9 @@ h1 .when-clock {
   }
 
   .player .stepper input {
+    width: 3.2ch;
     font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
   }
 
   .add-row {
@@ -991,10 +993,11 @@ h1 .when-clock {
   .player .remove {
     display: inline-grid;
     place-items: center;
-    width: 2rem;
-    height: 2rem;
-    min-height: 2rem;
-    min-width: 2rem;
+    justify-self: end;
+    width: 1.7rem;
+    height: 1.7rem;
+    min-height: 1.7rem;
+    min-width: 0;
     padding: 0;
     font-size: 0;
   }
