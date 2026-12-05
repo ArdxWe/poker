@@ -957,16 +957,23 @@ h1 .when-clock {
     text-align: right;
   }
 
-  .player-net {
+  .player .player-net {
     justify-content: flex-end;
+    width: 100%;
+    text-align: right;
+  }
+
+  .columns span:nth-child(4) {
     text-align: right;
   }
 
   .player .net {
     display: block;
+    width: 100%;
     min-height: 0;
     font-size: 0.88rem;
     font-variant-numeric: tabular-nums;
+    text-align: right;
     white-space: nowrap;
     overflow-wrap: normal;
   }
