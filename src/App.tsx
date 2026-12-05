@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { avatarInitials, avatarKey, isAvatarImage, readAvatarFile } from './avatar'
+import { avatarInitials, avatarKey, avatarsFor, isAvatarImage, readAvatarFile } from './avatar'
 import {
   chipsLeft,
   formatAmount,
@@ -185,6 +185,7 @@ export function App() {
   const clubScroll = useRef(0)
   const savingGame = useRef(false)
   const draftPick = useRef(0)
+  const draftPhoto = useRef<{ pick: number; playerId?: string; image?: string } | null>(null)
 
   useEffect(() => {
     saveSession(session)
@@ -316,33 +317,67 @@ export function App() {
     }
   }
 
+  function attachAvatar(playerId: string, image: string) {
+    setSession((current) => {
+      let name = ''
+      const players = current.players.map((player) => {
+        if (player.id !== playerId) return player
+        name = player.name
+        return { ...player, avatar: image }
+      })
+      if (name.trim()) void persistAvatar(name, image)
+      return { ...current, players }
+    })
+  }
+
   async function chooseDraftPhoto(file: File | undefined) {
     if (!file) return
     const pick = ++draftPick.current
+    const claim: { pick: number; playerId?: string; image?: string } = { pick }
+    draftPhoto.current = claim
     try {
       const image = await readAvatarFile(file)
+      claim.image = image
+      if (claim.playerId) {
+        attachAvatar(claim.playerId, image)
+        return
+      }
       if (pick !== draftPick.current) return
       setAvatarError('')
       setDraftAvatar(image)
     } catch {
-      if (pick === draftPick.current) setAvatarError('Could not use that image. Choose a smaller photo.')
+      if (pick === draftPick.current || claim.playerId) setAvatarError('Could not use that image. Choose a smaller photo.')
     }
   }
 
   function seatPlayer(name: string, avatar?: string | null) {
     const trimmed = name.trim()
     if (!trimmed) return
-    draftPick.current += 1
     const key = trimmed.toLocaleLowerCase()
-    const photo = avatar === undefined ? draftAvatar : avatar
+    const usesDraft = avatar === undefined
+    const claim = draftPhoto.current
+    const pending = usesDraft && claim?.pick === draftPick.current ? claim.image : undefined
+    const photo = pending ?? (usesDraft ? draftAvatar : avatar)
     const stored = photo && isAvatarImage(photo) ? photo : undefined
+    const id = newId()
+    if (usesDraft) {
+      if (claim && claim.pick === draftPick.current && claim.playerId === undefined) claim.playerId = id
+    } else {
+      draftPick.current += 1
+    }
     setSession((current) => {
-      if (current.players.some((player) => player.name.trim().toLocaleLowerCase() === key)) return current
+      if (current.players.some((player) => player.name.trim().toLocaleLowerCase() === key)) {
+        if (draftPhoto.current?.playerId === id) {
+          draftPhoto.current.playerId = undefined
+          draftPick.current += 1
+        }
+        return current
+      }
       return {
         ...current,
         players: [
           ...current.players,
-          { id: newId(), name: trimmed, buyIns: 1, left: null, ...(stored ? { avatar: stored } : {}) },
+          { id, name: trimmed, buyIns: 1, left: null, ...(stored ? { avatar: stored } : {}) },
         ],
       }
     })
@@ -421,19 +456,7 @@ export function App() {
     try {
       const game = recordGame(session, new Date().toISOString(), newId(), gameName)
       if (!game) return
-      const unsavedPhotos = new Set<string>()
       if (opened) {
-        for (const player of session.players) {
-          if (!player.avatar || !player.name.trim()) continue
-          try {
-            const next = await savePlayerAvatar(player.name, player.avatar)
-            if (next) setOpened(next)
-            else unsavedPhotos.add(player.id)
-          } catch {
-            unsavedPhotos.add(player.id)
-          }
-        }
-        if (unsavedPhotos.size > 0) setAvatarError('Could not save a photo.')
         const saved = await clubClient.saveGame(opened, game, '')
         if (!saved.ok) {
           setWriteError('Could not save. This game is still here.')
@@ -455,10 +478,12 @@ export function App() {
         ...current,
         players: current.players
           .filter((player) => player.name.trim())
-          .map((player) => {
-            const next = { id: player.id, name: player.name, buyIns: 1, left: current.oneBuyIn }
-            return unsavedPhotos.has(player.id) && player.avatar ? { ...next, avatar: player.avatar } : next
-          }),
+          .map((player) => ({
+            id: player.id,
+            name: player.name,
+            buyIns: 1,
+            left: current.oneBuyIn,
+          })),
       }))
     } finally {
       savingGame.current = false
@@ -674,7 +699,13 @@ export function App() {
 
   function copyGameShare(game: Game, flashFor: string) {
     const clubName = sharedClub ? sharedClubName : opened?.name
-    const inlineLink = () => buildShareUrl({ ...game, clubName })
+    const source = sharedView?.status === 'ready' ? sharedView.avatars : opened?.avatars
+    const avatars = source ? avatarsFor(source, game.players.map((player) => player.name)) : undefined
+    const inlineLink = () => buildShareUrl({
+      ...game,
+      clubName,
+      ...(avatars && Object.keys(avatars).length > 0 ? { avatars } : {}),
+    })
     const url = sharedClub ? inlineLink() : shareLink({ op: 'shareGame', gameId: game.id }, inlineLink)
     void copyShareLink(url, flashFor)
   }
@@ -690,7 +721,9 @@ export function App() {
 
   function shareClub() {
     setConfirmingGameId(null)
-    void copyShareLink(shareLink({ op: 'shareClub' }, () => buildClubShareUrl(club)), 'club')
+    const names = club.flatMap((game) => game.players.map((player) => player.name))
+    const avatars = opened?.avatars ? avatarsFor(opened.avatars, names) : undefined
+    void copyShareLink(shareLink({ op: 'shareClub' }, () => buildClubShareUrl({ games: club, avatars })), 'club')
   }
 
   const isSharedView = sharedView !== null
@@ -1097,13 +1130,22 @@ export function App() {
                         aria-label={`Name for ${player.name || 'player'}`}
                         className="name"
                         value={player.name}
+                        onFocus={(event) => {
+                          event.currentTarget.dataset.priorName = player.name
+                        }}
                         onChange={(event) => {
-                          const nextName = event.target.value
-                          if (player.avatar && avatarKey(nextName) !== avatarKey(player.name)) {
-                            updatePlayer(player.id, { name: nextName, avatar: null })
-                            return
-                          }
-                          updatePlayer(player.id, { name: nextName })
+                          const nextName = event.currentTarget.value
+                          const priorName = event.currentTarget.dataset.priorName ?? player.name
+                          const photo = player.avatar ?? (avatarKey(nextName) === avatarKey(priorName) ? undefined : photoFor(priorName))
+                          updatePlayer(player.id, photo ? { name: nextName, avatar: photo } : { name: nextName })
+                        }}
+                        onBlur={(event) => {
+                          const priorName = event.currentTarget.dataset.priorName
+                          const nextName = event.currentTarget.value.trim()
+                          if (priorName === undefined || !nextName || avatarKey(nextName) === avatarKey(priorName)) return
+                          const photo = player.avatar ?? photoFor(priorName)
+                          if (!photo || opened?.avatars?.[avatarKey(nextName)] === photo) return
+                          void persistAvatar(nextName, photo)
                         }}
                       />
                     </div>

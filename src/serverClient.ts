@@ -163,16 +163,23 @@ export async function createShortShare(input: CreateShareInput): Promise<string 
   return result.ok ? result.shareId : null
 }
 
+function readShareAvatars(value: unknown) {
+  const avatars = readAvatarMap(value)
+  return Object.keys(avatars).length > 0 ? avatars : undefined
+}
+
 export async function readShortGameShare(shareId: string): Promise<GameShareSnapshot | null> {
   const result = await post<ReadGameShareResponse>({ op: 'readGameShare', shareId })
   if (!result.ok) return null
-  return result.avatars ? { game: result.game, clubName: result.clubName, avatars: result.avatars } : { game: result.game, clubName: result.clubName }
+  const avatars = readShareAvatars(result.avatars)
+  return avatars ? { game: result.game, clubName: result.clubName, avatars } : { game: result.game, clubName: result.clubName }
 }
 
 export async function readShortClubShare(shareId: string): Promise<ClubShareSnapshot | null> {
   const result = await post<ReadClubShareResponse>({ op: 'readClubShare', shareId })
   if (!result.ok) return null
-  return result.avatars ? { games: result.games, clubName: result.clubName, avatars: result.avatars } : { games: result.games, clubName: result.clubName }
+  const avatars = readShareAvatars(result.avatars)
+  return avatars ? { games: result.games, clubName: result.clubName, avatars } : { games: result.games, clubName: result.clubName }
 }
 
 function asClub(club: ClubResponse & { ok: true }): ClubRecord {

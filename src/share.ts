@@ -99,9 +99,17 @@ export function newShareId(): string {
   return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(12)))
 }
 
-export function encodeGameShare(game: Game): string {
-  const json = JSON.stringify(game)
-  return bytesToBase64Url(new TextEncoder().encode(json))
+function encodeShareJson(value: unknown): string {
+  return bytesToBase64Url(new TextEncoder().encode(JSON.stringify(value)))
+}
+
+export function encodeGameShare(game: Game & ShareContext & { avatars?: AvatarMap }): string {
+  const avatars = readAvatarMap(game.avatars)
+  const body: Game & ShareContext & { avatars?: AvatarMap } = { ...game }
+  delete body.avatars
+  if (Object.keys(avatars).length === 0) return encodeShareJson(body)
+  const withPhotos = encodeShareJson({ ...body, avatars })
+  return withPhotos.length <= GAME_TOKEN_LIMIT ? withPhotos : encodeShareJson(body)
 }
 
 export function decodeGameShareSnapshot(token: string): GameShareSnapshot | null {
@@ -118,9 +126,11 @@ export function decodeGameShare(token: string): Game | null {
   return decodeGameShareSnapshot(token)?.game ?? null
 }
 
-export function encodeClubShare(games: readonly Game[]): string {
-  const json = JSON.stringify(games)
-  return bytesToBase64Url(new TextEncoder().encode(json))
+export function encodeClubShare(games: readonly Game[], avatars?: AvatarMap): string {
+  const picked = readAvatarMap(avatars)
+  if (Object.keys(picked).length === 0) return encodeShareJson(games)
+  const withPhotos = encodeShareJson({ games, avatars: picked })
+  return withPhotos.length <= CLUB_TOKEN_LIMIT ? withPhotos : encodeShareJson(games)
 }
 
 export function decodeClubShareSnapshot(token: string): ClubShareSnapshot | null {
@@ -170,7 +180,7 @@ export function readShortShareFromLocation(
 }
 
 export function buildShareUrl(
-  game: Game & ShareContext,
+  game: Game & ShareContext & { avatars?: AvatarMap },
   origin = window.location.origin,
   pathname = window.location.pathname,
 ): string {
@@ -186,13 +196,19 @@ export function buildShortShareUrl(
   return `${origin}${pathname}#${kind === 'club' ? 'cs' : 's'}=${shareId}`
 }
 
+function isGameList(value: readonly Game[] | ClubShareSnapshot): value is readonly Game[] {
+  return Array.isArray(value)
+}
+
 export function buildClubShareUrl(
-  games: readonly Game[],
+  games: readonly Game[] | ClubShareSnapshot,
   origin = window.location.origin,
   pathname = window.location.pathname,
 ): string | null {
-  if (games.length === 0) return null
-  const token = encodeClubShare(games)
+  const list = isGameList(games) ? games : games.games
+  const avatars = isGameList(games) ? undefined : games.avatars
+  if (list.length === 0) return null
+  const token = encodeClubShare(list, avatars)
   if (token.length > CLUB_TOKEN_LIMIT) return null
   return `${origin}${pathname}#c=${token}`
 }
