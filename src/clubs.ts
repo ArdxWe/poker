@@ -1,3 +1,4 @@
+import type { AvatarMap } from './avatar.ts'
 import type { Game } from './ledger'
 
 export type ClubRecord = {
@@ -8,6 +9,7 @@ export type ClubRecord = {
   readerId: string
   writerId: string
   games: Game[]
+  avatars?: AvatarMap
 }
 
 type Store = {

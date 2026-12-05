@@ -6,6 +6,7 @@ import {
   buildShareUrl,
   buildShortShareUrl,
   decodeClubShare,
+  decodeClubShareSnapshot,
   decodeGameShare,
   decodeGameShareSnapshot,
   encodeClubShare,
@@ -85,6 +86,23 @@ test('a club round-trips through a share token', () => {
   assert.deepEqual(decodeClubShare(clubToken), games)
   assert.equal(readClubTokenFromLocation({ hash: `#c=${clubToken}` }), clubToken)
   assert.equal(readShareTokenFromLocation({ hash: `#c=${clubToken}` }), null)
+})
+
+test('an inline share keeps player photos when they fit', () => {
+  const jpeg = `data:image/jpeg;base64,${'A'.repeat(80)}`
+  const gameUrl = buildShareUrl({ ...sample, clubName: 'River House', avatars: { alex: jpeg } }, 'https://example.com', '/')
+  const gameToken = readShareTokenFromLocation(new URL(gameUrl))
+  assert.ok(gameToken)
+  assert.deepEqual(decodeGameShareSnapshot(gameToken), { game: sample, clubName: 'River House', avatars: { alex: jpeg } })
+  const bulky = `data:image/jpeg;base64,${'A'.repeat(20_000)}`
+  const bulkyToken = buildShareUrl({ ...sample, avatars: { alex: bulky } }, 'https://example.com', '/').split('#g=')[1]
+  assert.ok(bulkyToken.length <= 12_000)
+  assert.deepEqual(decodeGameShare(bulkyToken), sample)
+  assert.equal(decodeGameShareSnapshot(bulkyToken)?.avatars, undefined)
+  const clubUrl = buildClubShareUrl({ games: [sample], avatars: { alex: jpeg } }, 'https://example.com', '/')
+  assert.ok(clubUrl)
+  const clubToken = clubUrl.slice(clubUrl.indexOf('#c=') + 3)
+  assert.deepEqual(decodeClubShareSnapshot(clubToken), { games: [sample], avatars: { alex: jpeg } })
 })
 
 test('a club share rejects an empty list and a broken token', () => {

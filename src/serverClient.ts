@@ -1,3 +1,4 @@
+import { readAvatarMap } from './avatar'
 import { browserClubs, type ClubRecord } from './clubs'
 import { CloudOfflineError, type ClientCreateResult, type ClubClient, type WriteResult } from './cloud'
 import type { Game } from './ledger'
@@ -109,7 +110,7 @@ function readStoredClub(storage: Storage): ClubRecord | null {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
     const club = parsed as ClubRecord
     if (typeof club.name !== 'string' || !club.name || !Array.isArray(club.games)) return null
-    return club
+    return { ...club, avatars: readAvatarMap(club.avatars) }
   } catch {
     return null
   }
@@ -162,14 +163,23 @@ export async function createShortShare(input: CreateShareInput): Promise<string 
   return result.ok ? result.shareId : null
 }
 
+function readShareAvatars(value: unknown) {
+  const avatars = readAvatarMap(value)
+  return Object.keys(avatars).length > 0 ? avatars : undefined
+}
+
 export async function readShortGameShare(shareId: string): Promise<GameShareSnapshot | null> {
   const result = await post<ReadGameShareResponse>({ op: 'readGameShare', shareId })
-  return result.ok ? { game: result.game, clubName: result.clubName } : null
+  if (!result.ok) return null
+  const avatars = readShareAvatars(result.avatars)
+  return avatars ? { game: result.game, clubName: result.clubName, avatars } : { game: result.game, clubName: result.clubName }
 }
 
 export async function readShortClubShare(shareId: string): Promise<ClubShareSnapshot | null> {
   const result = await post<ReadClubShareResponse>({ op: 'readClubShare', shareId })
-  return result.ok ? { games: result.games, clubName: result.clubName } : null
+  if (!result.ok) return null
+  const avatars = readShareAvatars(result.avatars)
+  return avatars ? { games: result.games, clubName: result.clubName, avatars } : { games: result.games, clubName: result.clubName }
 }
 
 function asClub(club: ClubResponse & { ok: true }): ClubRecord {
@@ -190,6 +200,24 @@ export function legacyGames(): Game[] {
   if (remembered && remembered.games.length > 0) return remembered.games
   const clubs = browserClubs.list()
   return clubs.length === 1 ? clubs[0].games : []
+}
+
+let avatarWrites: Promise<unknown> = Promise.resolve()
+
+export async function savePlayerAvatar(name: string, image: string | null): Promise<ClubRecord | null> {
+  const run = avatarWrites.then(async () => {
+    const token = readToken()
+    if (!token) return null
+    const result = await post({ op: 'setAvatar', token, name, image })
+    if (!result.ok) return null
+    noteClubChange()
+    return rememberClub(asClub(result))
+  })
+  avatarWrites = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
 }
 
 export function clearLegacyGames() {

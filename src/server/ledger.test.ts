@@ -99,6 +99,58 @@ test('short club shares can publish a large read-only snapshot of a club', async
   assert.deepEqual(await handleClubApiRequest(store, { ...read, shareId: legacyShareId }), { ok: true, games })
 })
 
+test('a player photo is stored beside the club and shown on a share', async () => {
+  const store = createMemoryClubStore()
+  const created = await handleClubRequest(store, { op: 'create', name: 'Owner', readPassword: 'alpha', games: [sample] })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+  assert.deepEqual(created.club.avatars, {})
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='
+  const saved = await handleClubRequest(store, { op: 'setAvatar', token: created.token, name: ' Alex ', image: jpeg })
+  assert.equal(saved.ok, true)
+  if (!saved.ok) return
+  assert.equal(saved.club.avatars.alex, jpeg)
+  assert.equal(saved.club.games[0]?.players[0]?.name, 'Alex')
+  assert.equal(saved.club.games[0]?.players[0]?.net, 200)
+  const again = await handleClubRequest(store, { op: 'refresh', token: created.token })
+  assert.equal(again.ok, true)
+  if (!again.ok) return
+  assert.equal(again.club.avatars.alex, jpeg)
+  assert.deepEqual(await handleClubRequest(store, { op: 'setAvatar', token: created.token, name: 'Alex', image: 'data:image/svg+xml;base64,PHN2Zw==' }), { ok: false, reason: 'failed' })
+  const clubShare = await handleClubApiRequest(store, { op: 'shareClub', token: created.token })
+  assert.ok(clubShare.ok && 'shareId' in clubShare)
+  const readClub = await handleClubApiRequest(store, { op: 'readClubShare', shareId: clubShare.shareId })
+  assert.equal(readClub.ok, true)
+  if (!readClub.ok || !('games' in readClub)) return
+  assert.deepEqual(readClub.avatars, { alex: jpeg })
+  const gameShare = await handleClubApiRequest(store, { op: 'shareGame', token: created.token, gameId: sample.id })
+  assert.ok(gameShare.ok && 'shareId' in gameShare)
+  const readGame = await handleClubApiRequest(store, { op: 'readGameShare', shareId: gameShare.shareId })
+  assert.equal(readGame.ok, true)
+  if (!readGame.ok || !('game' in readGame)) return
+  assert.deepEqual(readGame.avatars, { alex: jpeg })
+  assert.equal(readGame.game.players[0]?.buyIns, 1)
+})
+
+test('overlapping avatar saves keep every photo', async () => {
+  const store = createMemoryClubStore()
+  const created = await handleClubRequest(store, { op: 'create', name: 'Owner', readPassword: 'alpha', games: [sample] })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='
+  const other = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxB='
+  await Promise.all([
+    handleClubRequest(store, { op: 'setAvatar', token: created.token, name: 'Ada', image: jpeg }),
+    handleClubRequest(store, { op: 'setAvatar', token: created.token, name: 'Bea', image: other }),
+  ])
+  const again = await handleClubRequest(store, { op: 'refresh', token: created.token })
+  assert.equal(again.ok, true)
+  if (!again.ok) return
+  assert.equal(again.club.avatars.ada, jpeg)
+  assert.equal(again.club.avatars.bea, other)
+  assert.equal(again.club.games[0]?.players[0]?.net, 200)
+})
+
 test('server names and passwords stay unique', async () => {
   const store = createMemoryClubStore()
   await handleClubRequest(store, {
