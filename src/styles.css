@@ -1475,22 +1475,22 @@ h1 .when-clock {
 }
 
 .standing-name::after {
-  content: "♠";
+  content: "♠" / "";
   flex: 0 0 auto;
 }
 
 .standings li:nth-child(4n + 2) .standing-name::after {
-  content: "♥";
+  content: "♥" / "";
   color: var(--danger);
 }
 
 .standings li:nth-child(4n + 3) .standing-name::after {
-  content: "♦";
+  content: "♦" / "";
   color: var(--danger);
 }
 
 .standings li:nth-child(4n) .standing-name::after {
-  content: "♣";
+  content: "♣" / "";
   color: var(--felt);
 }
 
@@ -1642,24 +1642,29 @@ h1 .when-clock {
 }
 
 .open-game::before {
-  content: "♠";
+  content: "♠" / "";
   position: absolute;
   inset-inline-start: 0;
   top: 0.35rem;
 }
 
+.open-game:not(:has(.game-title))::before {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
 .games li:nth-child(4n + 2) .open-game::before {
-  content: "♥";
+  content: "♥" / "";
   color: var(--danger);
 }
 
 .games li:nth-child(4n + 3) .open-game::before {
-  content: "♦";
+  content: "♦" / "";
   color: var(--danger);
 }
 
 .games li:nth-child(4n) .open-game::before {
-  content: "♣";
+  content: "♣" / "";
   color: var(--felt);
 }
 
