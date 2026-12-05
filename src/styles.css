@@ -725,9 +725,21 @@ h1 .when-clock {
 }
 
 .add select {
-  flex: 0 1 9.5rem;
-  min-width: 7rem;
-  padding: 0.55rem 0.6rem;
+  flex: 0 1 11.5rem;
+  width: auto;
+  min-width: 0;
+  padding: 0.55rem 2.3rem 0.55rem 0.85rem;
+  border-color: transparent;
+  background-color: var(--felt-soft);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath fill='%23305786' d='M1.2.8 6 5.5 10.8.8 12 2 6 8 0 2z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 0.7rem 0.45rem;
+  color: var(--felt-deep);
+  font-weight: 600;
+  line-height: 1.2;
+  appearance: none;
+  cursor: pointer;
 }
 
 .add button {
@@ -908,16 +920,22 @@ h1 .when-clock {
   }
 
   .add {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.55rem;
   }
 
   .add select {
-    flex: 1 1 100%;
-    min-width: 0;
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 3rem;
+    font-size: 1rem;
   }
 
   .add input {
-    flex: 1 1 0;
+    width: 100%;
+    min-width: 0;
   }
 
   .player .remove {
