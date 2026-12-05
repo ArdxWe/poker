@@ -186,6 +186,7 @@ export function App() {
   const savingGame = useRef(false)
   const draftPick = useRef(0)
   const draftPhoto = useRef<{ pick: number; playerId?: string; name?: string; image?: string } | null>(null)
+  const failedAvatarSaves = useRef(new Map<string, string>())
 
   useEffect(() => {
     saveSession(session)
@@ -291,17 +292,21 @@ export function App() {
   }
 
   async function persistAvatar(name: string, image: string) {
-    if (!opened || !isAvatarImage(image)) return
+    const key = avatarKey(name)
+    if (!opened || !key || !isAvatarImage(image)) return
     try {
       const club = await savePlayerAvatar(name, image)
       if (!club) {
+        failedAvatarSaves.current.set(key, image)
         setAvatarError('Could not save that photo.')
         return
       }
+      if (failedAvatarSaves.current.get(key) === image) failedAvatarSaves.current.delete(key)
       setOpened(club)
       setOffline(false)
       setAvatarError('')
     } catch {
+      failedAvatarSaves.current.set(key, image)
       setAvatarError('Could not save that photo.')
     }
   }
@@ -464,11 +469,20 @@ export function App() {
       if (opened) {
         for (const player of session.players) {
           if (!player.avatar || !player.name.trim()) continue
-          if (opened.avatars?.[avatarKey(player.name)]) continue
+          const key = avatarKey(player.name)
+          const stored = opened.avatars?.[key]
+          if (stored === player.avatar) {
+            if (failedAvatarSaves.current.get(key) === player.avatar) failedAvatarSaves.current.delete(key)
+            continue
+          }
+          // A different club photo stays put. Retry only a picture this session failed to store.
+          if (stored && failedAvatarSaves.current.get(key) !== player.avatar) continue
           try {
             const next = await savePlayerAvatar(player.name, player.avatar)
-            if (next) setOpened(next)
-            else unsavedPhotos.add(player.id)
+            if (next) {
+              if (failedAvatarSaves.current.get(key) === player.avatar) failedAvatarSaves.current.delete(key)
+              setOpened(next)
+            } else unsavedPhotos.add(player.id)
           } catch {
             unsavedPhotos.add(player.id)
           }
