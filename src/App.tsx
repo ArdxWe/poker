@@ -1216,37 +1216,45 @@ export function App() {
             </label>
 
             <form className="add" onSubmit={addPlayer}>
-              {availableNames.length > 0 && (
-                <select
-                  aria-label="Saved players"
-                  value=""
-                  onChange={(event) => {
-                    setDraftAvatar(null)
-                    seatPlayer(event.target.value, null)
+              {availableNames.length > 0 ? (
+                <div className="saved-players">
+                  <p className="saved-players-label">Saved players</p>
+                  <div className="saved-players-row" role="group" aria-label="Saved players">
+                    {availableNames.map((name) => (
+                      <button
+                        key={name.toLocaleLowerCase()}
+                        type="button"
+                        className="saved-player"
+                        onClick={() => {
+                          setDraftAvatar(null)
+                          seatPlayer(name, null)
+                        }}
+                      >
+                        <PlayerAvatar name={name} src={photoFor(name)} />
+                        <span>{name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <div className="add-row">
+                <AvatarPicker
+                  name={draftName || 'Player'}
+                  src={draftAvatar ?? undefined}
+                  label="Player photo"
+                  caption="Photo"
+                  onFile={(file) => {
+                    void chooseDraftPhoto(file)
                   }}
-                >
-                  <option value="">Saved players</option>
-                  {availableNames.map((name) => (
-                    <option key={name.toLocaleLowerCase()} value={name}>{name}</option>
-                  ))}
-                </select>
-              )}
-              <AvatarPicker
-                name={draftName || 'Player'}
-                src={draftAvatar ?? undefined}
-                label="Player photo"
-                caption="Photo"
-                onFile={(file) => {
-                  void chooseDraftPhoto(file)
-                }}
-              />
-              <input
-                aria-label="Player name"
-                placeholder="Player name"
-                value={draftName}
-                onChange={(event) => setDraftName(event.target.value)}
-              />
-              <button type="submit">Add</button>
+                />
+                <input
+                  aria-label="Player name"
+                  placeholder="Player name"
+                  value={draftName}
+                  onChange={(event) => setDraftName(event.target.value)}
+                />
+                <button type="submit">Add</button>
+              </div>
             </form>
             {avatarError ? <p className="share-note" role="alert">{avatarError}</p> : null}
           </div>

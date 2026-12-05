@@ -141,7 +141,6 @@ button:disabled {
 
   .name,
   .add input,
-  .add select,
   .door input,
   .unlock input,
   .save-name input,
@@ -466,7 +465,6 @@ h1 .when-clock {
 }
 
 .unit input,
-.add select,
 .add input {
   min-height: var(--control-height);
 }
@@ -500,7 +498,6 @@ h1 .when-clock {
 .left input,
 .name,
 .add input,
-.add select,
 .game-name input {
   border: 1.5px solid var(--line);
   border-radius: 0.7rem;
@@ -523,7 +520,6 @@ h1 .when-clock {
 .left input:focus,
 .name:focus,
 .add input:focus,
-.add select:focus,
 .game-name input:focus,
 .stepper input:focus {
   border-color: var(--felt);
@@ -714,8 +710,73 @@ h1 .when-clock {
 
 .add {
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+}
+
+.add-row {
+  display: flex;
   align-items: center;
   gap: 0.65rem;
+}
+
+.saved-players {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.saved-players-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.saved-players-row {
+  display: flex;
+  gap: 0.45rem;
+  margin: 0 -0.15rem;
+  padding: 0.1rem 0.15rem 0.2rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.saved-players-row::-webkit-scrollbar {
+  display: none;
+}
+
+.saved-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 0 0 auto;
+  min-height: 2.7rem;
+  padding: 0.2rem 0.8rem 0.2rem 0.2rem;
+  border: 1px solid color-mix(in srgb, var(--felt) 28%, var(--line));
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, var(--card), var(--felt-soft));
+  color: var(--felt-deep);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--felt) 18%, transparent);
+  font-size: 0.92rem;
+}
+
+.saved-player .avatar {
+  width: 2.05rem;
+  height: 2.05rem;
+  flex-basis: 2.05rem;
+  box-shadow: 0 0 0 2px var(--card);
+}
+
+.saved-player:hover,
+.saved-player:focus-visible {
+  border-color: var(--felt);
+  background: var(--felt-soft);
+}
+
+.saved-player:active {
+  transform: translateY(1px);
 }
 
 .add input {
@@ -724,25 +785,7 @@ h1 .when-clock {
   padding: 0.55rem 0.75rem;
 }
 
-.add select {
-  flex: 0 1 11.5rem;
-  width: auto;
-  min-width: 0;
-  padding: 0.55rem 2.3rem 0.55rem 0.85rem;
-  border-color: transparent;
-  background-color: var(--felt-soft);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath fill='%23305786' d='M1.2.8 6 5.5 10.8.8 12 2 6 8 0 2z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.85rem center;
-  background-size: 0.7rem 0.45rem;
-  color: var(--felt-deep);
-  font-weight: 600;
-  line-height: 1.2;
-  appearance: none;
-  cursor: pointer;
-}
-
-.add button {
+.add-row > button {
   min-height: var(--control-height);
   padding-inline: 1rem;
   border: 1px solid var(--line);
@@ -750,7 +793,7 @@ h1 .when-clock {
   color: var(--felt-deep);
 }
 
-.add button:hover {
+.add-row > button:hover {
   background: var(--felt-soft);
 }
 
@@ -919,18 +962,11 @@ h1 .when-clock {
     min-height: 2.35rem;
   }
 
-  .add {
+  .add-row {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.55rem;
-  }
-
-  .add select {
-    grid-column: 1 / -1;
-    width: 100%;
-    min-height: 3rem;
-    font-size: 1rem;
   }
 
   .add input {
