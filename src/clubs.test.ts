@@ -21,10 +21,12 @@ function memoryBook() {
   })
 }
 
-test('a generated password is eight readable characters', () => {
+test('generated club passwords contain six digits', () => {
   const password = generatePassword()
-  assert.match(password, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/)
+  assert.match(password, /^\d{6}$/)
   const pair = generateClubPasswords()
+  assert.match(pair.readPassword, /^\d{6}$/)
+  assert.match(pair.writePassword, /^\d{6}$/)
   assert.notEqual(pair.readPassword, pair.writePassword)
 })
 

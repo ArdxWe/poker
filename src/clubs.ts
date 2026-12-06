@@ -24,12 +24,14 @@ export type CreateClubResult =
   | { ok: true; club: ClubRecord }
   | { ok: false; reason: 'empty' | 'same' | 'name' | 'read' | 'write' }
 
-const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-
 export function generatePassword(): string {
-  const bytes = new Uint8Array(8)
-  crypto.getRandomValues(bytes)
-  return [...bytes].map((byte) => PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length]).join('')
+  const combinations = 1_000_000
+  const limit = Math.floor(2 ** 32 / combinations) * combinations
+  const value = new Uint32Array(1)
+  do {
+    crypto.getRandomValues(value)
+  } while (value[0] >= limit)
+  return String(value[0] % combinations).padStart(6, '0')
 }
 
 export function generateClubPasswords(): { readPassword: string; writePassword: string } {
