@@ -1069,7 +1069,7 @@ export function App() {
                   Club name
                   <input required value={newClubName} onChange={(event) => setNewClubName(event.target.value)} />
                 </label>
-                <p className="share-note">We'll generate a password for your club.</p>
+                <p className="share-note">We'll generate a six-digit password for your club.</p>
                 {phoneGames.length > 0 ? (
                   <label className="import-history">
                     <input type="checkbox" checked={importHistory} onChange={(event) => setImportHistory(event.target.checked)} />
@@ -1296,7 +1296,6 @@ export function App() {
                         aria-label={`Name for ${player.name || 'player'}`}
                         className="name"
                         value={player.name}
-                        style={{ width: `calc(${Math.max([...player.name].length, 2)}em + 1rem)` }}
                         onChange={(event) => {
                           const nextName = event.target.value
                           if (player.avatar && avatarKey(nextName) !== avatarKey(player.name)) {
