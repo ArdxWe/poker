@@ -908,6 +908,11 @@ export function App() {
               )}
             </h1>
           </div>
+          <span className="header-suits" aria-hidden="true">♠︎ ♥︎ ♣︎ ♦︎</span>
+          <div className="header-cards" aria-hidden="true">
+            <span className="header-card header-card-heart">♥︎</span>
+            <span className="header-card header-card-spade">♠︎</span>
+          </div>
         </div>
         {showClubNav ? (
           <div className="page-nav">

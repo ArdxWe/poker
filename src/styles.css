@@ -1,18 +1,19 @@
 :root {
   color: #232c3b;
-  background: #f2f3f6;
+  background: var(--paper);
   font-family: "Avenir Next", "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.4;
   --ink: #232c3b;
   --muted: #566273;
-  --line: #dce2eb;
-  --paper: #f2f3f6;
-  --card: #fffefa;
+  --line: #d8c9b4;
+  --paper: #e8dece;
+  --card: #f5ecdc;
+  --field: #fff6e7;
   --felt: #305786;
   --felt-deep: #203b60;
   --felt-soft: #e8eef7;
-  --surface-shadow: 0 2px 4px #23334e0a, 0 12px 28px #23334e0a;
+  --surface-shadow: 0 2px 4px #4c38200b, 0 12px 28px #4c382010;
   --danger: #b42318;
   --danger-deep: #7a1610;
   --control-height: 2.75rem;
@@ -190,7 +191,7 @@ button:disabled {
   }
 
   .sheet {
-    width: min(46rem, 100%);
+    --frame-max-width: 68rem;
     min-height: calc(100dvh - 3.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     margin: 0 auto;
     padding: 1.5rem 0 2.25rem;
@@ -200,7 +201,8 @@ button:disabled {
 }
 
 .frame {
-  width: min(100%, 44rem);
+  --header-inset: clamp(0.9rem, 3vw, 1.65rem);
+  width: min(100%, var(--frame-max-width, 44rem));
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -212,11 +214,19 @@ button:disabled {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
-  padding: clamp(0.9rem, 3vw, 1.65rem);
+  padding: var(--header-inset);
   border-radius: 1.2rem;
   background: radial-gradient(ellipse at top right, #365679, transparent 68%), #182b45;
   color: #fffefa;
   box-shadow: 0 10px 26px #182b4526;
+}
+
+.header-suits {
+  flex: none;
+  margin-inline: auto 0.6rem;
+  color: #fffefa30;
+  font: 600 clamp(1.4rem, 3vw, 2.2rem) / 1 Georgia, serif;
+  white-space: nowrap;
 }
 
 .page-heading,
@@ -344,6 +354,37 @@ button:disabled {
   min-width: 0;
 }
 
+.header-cards {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-inline: 0.15rem;
+}
+
+.header-card {
+  display: grid;
+  width: clamp(1.25rem, 4vw, 1.85rem);
+  aspect-ratio: 5 / 7;
+  place-items: center;
+  border: 1px solid #fffefa80;
+  border-radius: 0.25rem;
+  box-shadow: 0 3px 8px #0b192b55;
+  font: 1rem/1 Georgia, serif;
+}
+
+.header-card-heart {
+  background: #e8d3bc;
+  color: #90382d;
+  transform: rotate(-14deg) translateY(0.08rem);
+}
+
+.header-card-spade {
+  margin-inline-start: -0.45rem;
+  background: #fcf3e3;
+  color: #182b45;
+  transform: rotate(12deg);
+}
+
 .page-heading h1 {
   margin: 0;
   min-width: 0;
@@ -409,7 +450,7 @@ h1 .when-clock {
 
 .nav-link:hover,
 .nav-link:focus-visible {
-  background: #fff;
+  background: var(--field);
   border-color: #b9cbe2;
 }
 
@@ -849,6 +890,10 @@ h1 .when-clock {
 }
 
 @media (max-width: 36rem) {
+  .header-suits {
+    display: none;
+  }
+
   .sheet {
     width: 100%;
     padding:
@@ -1193,7 +1238,7 @@ h1 .when-clock {
 
 .back:hover,
 .back:focus-visible {
-  background: #fff;
+  background: var(--field);
   border-color: #b9cbe2;
 }
 
@@ -1237,10 +1282,17 @@ h1 .when-clock {
   box-shadow: var(--surface-shadow);
 }
 
-.door,
 .pass-page,
 .status-panel {
   width: min(100%, 28rem);
+}
+
+.door {
+  padding-inline: calc(var(--header-inset) - 1px);
+}
+
+.door .record {
+  width: 100%;
 }
 
 .door form,
@@ -1300,7 +1352,7 @@ h1 .when-clock {
   padding: 0.5rem 0.75rem;
   border: 1.5px solid var(--line);
   border-radius: 0.7rem;
-  background: #fff;
+  background: var(--field);
   font-size: 1.05rem;
 }
 
@@ -1381,7 +1433,7 @@ h1 .when-clock {
   padding: 0.5rem 0.75rem;
   border: 1.5px solid var(--line);
   border-radius: 0.7rem;
-  background: #fff;
+  background: var(--field);
   font-size: 1.05rem;
 }
 
@@ -1563,8 +1615,26 @@ h1 .when-clock {
   font-variant-numeric: tabular-nums;
 }
 
-.standings li:first-child::before {
-  color: var(--felt);
+.standings li:nth-child(-n + 3)::before {
+  display: grid;
+  width: 1.65rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 2px dashed #fff6e7;
+  border-radius: 50%;
+  background: #315780;
+  color: #fff6e7;
+  box-shadow: 0 0 0 1px #315780, inset 0 0 0 2px #ffffff24;
+}
+
+.standings li:nth-child(2)::before {
+  background: #8c4437;
+  box-shadow: 0 0 0 1px #8c4437, inset 0 0 0 2px #ffffff24;
+}
+
+.standings li:nth-child(3)::before {
+  background: #386152;
+  box-shadow: 0 0 0 1px #386152, inset 0 0 0 2px #ffffff24;
 }
 
 .standing-name {
