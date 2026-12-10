@@ -19,19 +19,20 @@ type Store = {
 
 const CLUBS_KEY = 'felt.clubs.v1'
 const OPEN_KEY = 'felt.club.open.v1'
+export const CLUB_PASSWORD_LENGTH = 6
 
 export type CreateClubResult =
   | { ok: true; club: ClubRecord }
   | { ok: false; reason: 'empty' | 'same' | 'name' | 'read' | 'write' }
 
 export function generatePassword(): string {
-  const combinations = 1_000_000
+  const combinations = 10 ** CLUB_PASSWORD_LENGTH
   const limit = Math.floor(2 ** 32 / combinations) * combinations
   const value = new Uint32Array(1)
   do {
     crypto.getRandomValues(value)
   } while (value[0] >= limit)
-  return String(value[0] % combinations).padStart(6, '0')
+  return String(value[0] % combinations).padStart(CLUB_PASSWORD_LENGTH, '0')
 }
 
 export function generateClubPasswords(): { readPassword: string; writePassword: string } {

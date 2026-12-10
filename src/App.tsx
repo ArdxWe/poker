@@ -28,7 +28,7 @@ import {
   type GameShareSnapshot,
   type ShareKind,
 } from './share'
-import { generatePassword, type ClubRecord } from './clubs'
+import { CLUB_PASSWORD_LENGTH, generatePassword, type ClubRecord } from './clubs'
 import { CloudOfflineError } from './cloud'
 import {
   clearLegacyGames,
@@ -44,7 +44,7 @@ import {
   savePlayerAvatar,
   type CreateShareInput,
 } from './serverClient'
-import { loadSession, saveSession } from './storage'
+import { emptySession, loadSession, saveSession } from './storage'
 
 const clubClient = createBrowserClubClient()
 
@@ -74,6 +74,70 @@ function formatPlayedAt(playedAt: string) {
 function PlayerAvatar({ name, src }: { name: string; src?: string }) {
   if (src) return <img className="avatar" src={src} alt="" />
   return <span className="avatar" aria-hidden="true">{avatarInitials(name)}</span>
+}
+
+function ClubPasswordCode({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [selection, setSelection] = useState({ start: 0, end: 0 })
+  const activeStart = Math.min(selection.start, CLUB_PASSWORD_LENGTH - 1)
+  const activeEnd = Math.max(activeStart + 1, selection.end)
+
+  function updateSelection(input: HTMLInputElement) {
+    setSelection({ start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0 })
+  }
+
+  return (
+    <span className="club-code">
+      <input
+        type="password"
+        inputMode="numeric"
+        autoComplete="current-password"
+        required
+        pattern={`[0-9]{${CLUB_PASSWORD_LENGTH}}`}
+        title="Enter the six-digit club password."
+        maxLength={CLUB_PASSWORD_LENGTH}
+        value={value}
+        onChange={(event) => {
+          const input = event.currentTarget
+          const digits = input.value.replace(/\D/g, '')
+          if (digits !== input.value) {
+            const caret = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length
+            input.setRangeText(digits, 0, input.value.length)
+            input.setSelectionRange(caret, caret)
+          }
+          onChange(digits)
+          updateSelection(input)
+        }}
+        onPaste={(event) => {
+          const code = event.clipboardData.getData('text').trim()
+          if (code.length !== CLUB_PASSWORD_LENGTH || /\D/.test(code)) return
+          event.preventDefault()
+          event.currentTarget.setRangeText(code, 0, event.currentTarget.value.length, 'end')
+          onChange(code)
+          updateSelection(event.currentTarget)
+        }}
+        onFocus={(event) => updateSelection(event.currentTarget)}
+        onSelect={(event) => updateSelection(event.currentTarget)}
+        onClick={(event) => {
+          if (event.detail !== 1) return
+          const input = event.currentTarget
+          const { left, width } = input.getBoundingClientRect()
+          const clickedSlot = Math.floor(((event.clientX - left) / width) * CLUB_PASSWORD_LENGTH)
+          const start = Math.min(Math.max(0, clickedSlot), value.length)
+          input.setSelectionRange(start, Math.min(start + 1, value.length))
+          updateSelection(input)
+        }}
+      />
+      {Array.from({ length: CLUB_PASSWORD_LENGTH }, (_, index) => (
+        <span
+          key={index}
+          className={index >= activeStart && index < activeEnd ? 'club-code-slot active' : 'club-code-slot'}
+          aria-hidden="true"
+        >
+          {index < value.length ? '●' : ''}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 function AvatarPicker({
@@ -174,16 +238,23 @@ export function App() {
   const [shareFlash, setShareFlash] = useState('')
   const [shareFlashFor, setShareFlashFor] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [session, setSession] = useState<Session>(loadSession)
-  const [oneBuyInDraft, setOneBuyInDraft] = useState<string | null>(null)
   const [opened, setOpened] = useState<ClubRecord | null>(() => clubClient.cached())
+  const [draft, setDraft] = useState(() => ({
+    clubId: opened?.id ?? null,
+    session: opened ? loadSession(opened.id, true) : emptySession(),
+    adoptLegacy: opened !== null,
+  }))
+  const { session } = draft
+  const [oneBuyInDraft, setOneBuyInDraft] = useState<string | null>(null)
   const [booting, setBooting] = useState(() => clubClient.hasSession() && clubClient.cached() === null)
   const [offline, setOffline] = useState(false)
   const [phoneGames, setPhoneGames] = useState<Game[]>(legacyGames)
   const [askingPassword, setAskingPassword] = useState(() => !clubClient.hasSession() && pendingPassword() === null)
   const [readPassword, setReadPassword] = useState('')
+  const [usingLegacyPassword, setUsingLegacyPassword] = useState(false)
   const [newClubName, setNewClubName] = useState(() => (legacyGames().length > 0 ? legacyClubName() : ''))
   const [doorMessage, setDoorMessage] = useState('')
+  const [doorPending, setDoorPending] = useState(false)
   const [creating, setCreating] = useState(false)
   const [importHistory, setImportHistory] = useState(false)
   const [writeError, setWriteError] = useState('')
@@ -198,8 +269,17 @@ export function App() {
   const [gameName, setGameName] = useState('')
   const [namingGame, setNamingGame] = useState(false)
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
+  const [savedGameId, setSavedGameId] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+  const pageHeading = useRef<HTMLHeadingElement>(null)
+  const previousScreen = useRef<string | null>(null)
   const clubScroll = useRef(0)
+  const historyReturnGame = useRef<string | null>(null)
+  const activeClubId = useRef(opened?.id ?? null)
   const savingGame = useRef(false)
+  const submittingDoor = useRef(false)
+  const pendingRecords = useRef(new Map<string, { id: string; playedAt: string }>())
   const draftPick = useRef(0)
   const draftPhoto = useRef<{ pick: number; playerId?: string; name?: string; image?: string } | null>(null)
   const failedAvatarSaves = useRef(new Map<string, string>())
@@ -210,8 +290,8 @@ export function App() {
   const appliedSharedHistory = useRef(false)
 
   useEffect(() => {
-    saveSession(session)
-  }, [session])
+    if (draft.clubId) saveSession(draft.clubId, draft.session, draft.adoptLegacy)
+  }, [draft])
 
   useEffect(() => {
     let live = true
@@ -221,7 +301,7 @@ export function App() {
       setBooting(false)
       // Keep a club this tab opened or edited while restore was in flight.
       if (clubGeneration() !== generation) return
-      setOpened(club)
+      activateClub(club, true)
       setAskingPassword(club === null && pendingPassword() === null)
       setOffline(false)
     }).catch((error: unknown) => {
@@ -230,7 +310,7 @@ export function App() {
       if (clubGeneration() !== generation) return
       const saved = error instanceof CloudOfflineError ? clubClient.cached() : null
       if (error instanceof CloudOfflineError) setOffline(true)
-      if (saved) setOpened(saved)
+      if (saved) activateClub(saved, true)
       setAskingPassword(saved === null && pendingPassword() === null)
     })
     return () => {
@@ -242,10 +322,11 @@ export function App() {
     function onVisible() {
       if (document.visibilityState !== 'visible' || !opened) return
       void clubClient.refresh(opened).then((club) => {
+        if (activeClubId.current !== opened.id) return
         setOpened(club)
         setOffline(false)
       }).catch((error: unknown) => {
-        if (error instanceof CloudOfflineError) setOffline(true)
+        if (activeClubId.current === opened.id && error instanceof CloudOfflineError) setOffline(true)
       })
     }
     document.addEventListener('visibilitychange', onVisible)
@@ -253,8 +334,11 @@ export function App() {
   }, [opened])
 
   useEffect(() => {
+    const scrollRestoration = window.history.scrollRestoration
+    window.history.scrollRestoration = 'manual'
     function onHashChange() {
       clubScroll.current = 0
+      historyReturnGame.current = null
       setSharedView(readSharedView())
       setOpenSharedGameId(null)
       setConfirmingGameId(null)
@@ -294,6 +378,7 @@ export function App() {
     window.addEventListener('hashchange', onHashChange)
     window.addEventListener('popstate', onPopState)
     return () => {
+      window.history.scrollRestoration = scrollRestoration
       window.removeEventListener('hashchange', onHashChange)
       window.removeEventListener('popstate', onPopState)
     }
@@ -336,13 +421,6 @@ export function App() {
     }
   }, [sharedView])
 
-  useLayoutEffect(() => {
-    const scrollToTop = sharedView
-      ? sharedView.status !== 'ready' || sharedView.kind === 'game' || openSharedGameId !== null
-      : page === 'game' || openGameId !== null || askingPassword || issued !== null
-    window.scrollTo(0, scrollToTop ? 0 : clubScroll.current)
-  }, [page, openGameId, sharedView, openSharedGameId, askingPassword, issued])
-
   const summary = summarize(session)
   const club = opened?.games ?? []
   const sharedClub = sharedView?.status === 'ready' && sharedView.kind === 'club' ? sharedView.games : null
@@ -358,7 +436,42 @@ export function App() {
   const seated = new Set(session.players.map((player) => player.name.trim().toLocaleLowerCase()))
   const availableNames = roster.filter((name) => !seated.has(name.toLocaleLowerCase()))
   const hasBuyIn = oneBuyInDraft === null
-  const canRecord = hasBuyIn && session.players.some((player) => player.name.trim() && player.left !== null)
+  const missingNames = session.players.some((player) => !player.name.trim())
+  const missingStacks = session.players.flatMap((player, index) => (
+    player.left === null ? [player.name.trim() || `player ${index + 1}`] : []
+  ))
+  const hasFinalBalance = hasBuyIn && missingStacks.length === 0
+  const canRecord = hasFinalBalance && !missingNames && session.players.length > 0
+  const balanceMessage = hasFinalBalance && summary.offBy !== 0
+    ? `${formatAmount(Math.abs(summary.offBy))} ${summary.offBy > 0 ? 'more' : 'fewer'} chips left than bought in.`
+    : ''
+
+  function activateClub(club: ClubRecord | null, adoptLegacy = false) {
+    const clubId = club?.id ?? null
+    if (activeClubId.current !== clubId) {
+      activeClubId.current = clubId
+      setDraft({ clubId, session: clubId ? loadSession(clubId, adoptLegacy) : emptySession(), adoptLegacy })
+      setOneBuyInDraft(null)
+      setDraftName('')
+      setDraftAvatar(null)
+      setAvatarError('')
+      setGameName('')
+      setNamingGame(false)
+      setConfirmingClear(false)
+      setEditingPlayerId(null)
+      setSavedGameId(null)
+      setWriteError('')
+      draftPick.current += 1
+      draftPhoto.current = null
+      failedAvatarSaves.current.clear()
+    }
+    setOpened(club)
+  }
+
+  function setSession(update: (current: Session) => Session) {
+    const clubId = opened?.id
+    setDraft((current) => current.clubId === clubId ? { ...current, session: update(current.session) } : current)
+  }
 
   function setOneBuyIn(raw: string) {
     const parsed = wholeNumber(Number(raw))
@@ -385,6 +498,7 @@ export function App() {
     if (!opened || !key || !isAvatarImage(image)) return
     try {
       const club = await savePlayerAvatar(name, image)
+      if (activeClubId.current !== opened.id) return
       if (!club) {
         failedAvatarSaves.current.set(key, image)
         setAvatarError('Could not save that photo.')
@@ -395,6 +509,7 @@ export function App() {
       setOffline(false)
       setAvatarError('')
     } catch {
+      if (activeClubId.current !== opened.id) return
       failedAvatarSaves.current.set(key, image)
       setAvatarError('Could not save that photo.')
     }
@@ -404,9 +519,11 @@ export function App() {
     if (!file) return
     try {
       const image = await readAvatarFile(file)
+      if (activeClubId.current !== opened?.id) return
       setAvatarError('')
       apply(image)
     } catch {
+      if (activeClubId.current !== opened?.id) return
       setAvatarError('Could not use that image. Choose a smaller photo.')
     }
   }
@@ -432,6 +549,7 @@ export function App() {
     draftPhoto.current = claim
     try {
       const image = await readAvatarFile(file)
+      if (activeClubId.current !== opened?.id) return
       claim.image = image
       if (claim.playerId && claim.name) {
         attachAvatar(claim.playerId, claim.name, image)
@@ -441,6 +559,7 @@ export function App() {
       setAvatarError('')
       setDraftAvatar(image)
     } catch {
+      if (activeClubId.current !== opened?.id) return
       if (pick === draftPick.current || claim.playerId) setAvatarError('Could not use that image. Choose a smaller photo.')
     }
   }
@@ -530,16 +649,20 @@ export function App() {
       ...current,
       players: current.players.filter((player) => player.id !== id),
     }))
+    setEditingPlayerId(null)
   }
 
   function clearPlayers() {
     setSession((current) => ({ ...current, players: [] }))
+    if (opened) pendingRecords.current.delete(opened.id)
     setConfirmingClear(false)
+    setEditingPlayerId(null)
   }
 
   function beginSave() {
     if (!canRecord) return
     setConfirmingClear(false)
+    setWriteError('')
     setNamingGame(true)
   }
 
@@ -549,68 +672,74 @@ export function App() {
   }
 
   async function recordHand() {
-    if (!canRecord || savingGame.current) return
+    if (!canRecord || !opened || savingGame.current) return
+    const identity = pendingRecords.current.get(opened.id) ?? { id: newId(), playedAt: new Date().toISOString() }
+    const game = recordGame(session, identity.playedAt, identity.id, gameName)
+    if (!game) return
+    pendingRecords.current.set(opened.id, identity)
     savingGame.current = true
+    setIsSaving(true)
+    setWriteError('')
     try {
-      const game = recordGame(session, new Date().toISOString(), newId(), gameName)
-      if (!game) return
       const unsavedPhotos = new Set<string>()
-      if (opened) {
-        for (const player of session.players) {
-          if (!player.avatar || !player.name.trim()) continue
-          const key = avatarKey(player.name)
-          const stored = opened.avatars?.[key]
-          if (stored === player.avatar) {
+      for (const player of session.players) {
+        if (activeClubId.current !== opened.id) return
+        if (!player.avatar || !player.name.trim()) continue
+        const key = avatarKey(player.name)
+        const stored = opened.avatars?.[key]
+        if (stored === player.avatar) {
+          if (failedAvatarSaves.current.get(key) === player.avatar) failedAvatarSaves.current.delete(key)
+          continue
+        }
+        // A different club photo stays put. Retry only a picture this session failed to store.
+        if (stored && failedAvatarSaves.current.get(key) !== player.avatar) continue
+        try {
+          const next = await savePlayerAvatar(player.name, player.avatar)
+          if (activeClubId.current !== opened.id) return
+          if (next) {
             if (failedAvatarSaves.current.get(key) === player.avatar) failedAvatarSaves.current.delete(key)
-            continue
-          }
-          // A different club photo stays put. Retry only a picture this session failed to store.
-          if (stored && failedAvatarSaves.current.get(key) !== player.avatar) continue
-          try {
-            const next = await savePlayerAvatar(player.name, player.avatar)
-            if (next) {
-              if (failedAvatarSaves.current.get(key) === player.avatar) failedAvatarSaves.current.delete(key)
-              setOpened(next)
-            } else unsavedPhotos.add(player.id)
-          } catch {
-            unsavedPhotos.add(player.id)
-          }
+            setOpened(next)
+          } else unsavedPhotos.add(player.id)
+        } catch {
+          unsavedPhotos.add(player.id)
         }
-        if (unsavedPhotos.size > 0) setAvatarError('Could not save a photo.')
-        const saved = await clubClient.saveGame(opened, game, '')
-        if (!saved.ok) {
-          setWriteError('Could not save. This game is still here.')
-          return
-        }
-        setOpened(saved.club)
-        setOffline(false)
-      } else {
-        setWriteError('Create a club before saving this game.')
+      }
+      if (activeClubId.current !== opened.id) return
+      if (unsavedPhotos.size > 0) setAvatarError('Could not save a photo.')
+      const saved = await clubClient.saveGame(opened, game, '')
+      if (saved.ok) pendingRecords.current.delete(opened.id)
+      if (activeClubId.current !== opened.id) return
+      if (!saved.ok) {
+        setWriteError('Could not save. This game is still here.')
         return
       }
-      setWriteError('')
+      setOpened(saved.club)
+      setOffline(false)
       setGameName('')
       setNamingGame(false)
       setConfirmingClear(false)
-      setOpenGameId(null)
-      setPage('club')
+      setEditingPlayerId(null)
       setSession((current) => ({
         ...current,
-        players: current.players
-          .filter((player) => player.name.trim())
-          .map((player) => {
-            const next = { id: player.id, name: player.name, buyIns: 1, left: current.oneBuyIn }
-            return unsavedPhotos.has(player.id) && player.avatar ? { ...next, avatar: player.avatar } : next
-          }),
+        players: current.players.map((player) => {
+          const next = { id: player.id, name: player.name, buyIns: 1, left: null }
+          return unsavedPhotos.has(player.id) && player.avatar ? { ...next, avatar: player.avatar } : next
+        }),
       }))
+      setSavedGameId(game.id)
+      openGameDetail(game.id, 0)
+    } catch {
+      if (activeClubId.current === opened.id) setWriteError('Could not save. This game is still here.')
     } finally {
       savingGame.current = false
+      setIsSaving(false)
     }
   }
 
   async function removeGame(id: string) {
     if (opened) {
       const removed = await clubClient.deleteGame(opened, id, '')
+      if (activeClubId.current !== opened.id) return
       if (!removed.ok) {
         setWriteError('Could not remove that game.')
         return
@@ -625,8 +754,22 @@ export function App() {
     if (openGameId === id) setOpenGameId(null)
   }
 
-  async function openClubDoor(event: FormEvent) {
+  async function submitClubDoor(event: FormEvent) {
     event.preventDefault()
+    if (submittingDoor.current) return
+    submittingDoor.current = true
+    setDoorPending(true)
+    setDoorMessage('')
+    try {
+      if (creating) await createClubDoor()
+      else await openClubDoor()
+    } finally {
+      submittingDoor.current = false
+      setDoorPending(false)
+    }
+  }
+
+  async function openClubDoor() {
     try {
       const clubRecord = await clubClient.open(readPassword)
       if (!clubRecord) {
@@ -634,7 +777,7 @@ export function App() {
         return
       }
       showClubHome()
-      setOpened(clubRecord)
+      activateClub(clubRecord)
       setAskingPassword(false)
       setDoorMessage('')
       setReadPassword('')
@@ -644,8 +787,12 @@ export function App() {
     }
   }
 
-  async function createClubDoor(event: FormEvent) {
-    event.preventDefault()
+  function changeClubPassword(password: string) {
+    setReadPassword(password)
+    setDoorMessage('')
+  }
+
+  async function createClubDoor() {
     if (!newClubName.trim()) {
       setDoorMessage('Add a club name.')
       return
@@ -687,7 +834,7 @@ export function App() {
         setPhoneGames([])
       }
       showClubHome()
-      setOpened(created.club)
+      activateClub(created.club)
       setIssued({ password })
       setAskingPassword(false)
       setCreating(false)
@@ -710,10 +857,12 @@ export function App() {
     setDoorMessage('')
     setWriteError('')
     setReadPassword('')
+    setUsingLegacyPassword(false)
   }
 
   function showClubHome() {
     clubScroll.current = 0
+    historyReturnGame.current = null
     setPage('club')
     setOpenGameId(null)
     setHistoryOpen(false)
@@ -757,11 +906,13 @@ export function App() {
     setOpenSharedGameId(null)
     setShareFlash('')
     setOpenGameId(null)
+    setSavedGameId(null)
     setPage('game')
   }
 
-  function openGameDetail(id: string) {
-    clubScroll.current = window.scrollY
+  function openGameDetail(id: string, returnScroll?: number) {
+    clubScroll.current = returnScroll ?? window.scrollY
+    historyReturnGame.current = returnScroll === undefined ? id : null
     setConfirmingGameId(null)
     if (sharedClub) {
       setOpenSharedGameId(id)
@@ -885,14 +1036,40 @@ export function App() {
   const canShareClub = showClubNav && page === 'club' && !displayedGame && club.length > 0
   const canGoBack = Boolean(displayedGame && (openGame || sharedClubGame))
   const enteringGame = showClubNav && page === 'game'
+  const screen = displayedGame ? `detail:${isSharedView ? 'shared' : 'club'}:${displayedGame.id}`
+    : sharedView && sharedView.status !== 'ready' ? `share-${sharedView.kind}`
+    : showingPassword ? 'password'
+    : showingDoor ? (creating ? 'create' : 'join')
+    : sharedClub ? 'overview:shared'
+    : page === 'game' ? 'editor'
+    : `overview:${opened?.id ?? 'loading'}`
+
+  useLayoutEffect(() => {
+    const previous = previousScreen.current
+    previousScreen.current = screen
+    if (previous === screen) return
+    const isOverview = screen.startsWith('overview:')
+    window.scrollTo(0, isOverview ? clubScroll.current : 0)
+    if (!previous || (previous === 'join' && screen === 'create') || (previous === 'create' && screen === 'join')) return
+
+    if (isOverview && previous.startsWith('detail:') && historyReturnGame.current) {
+      const historyButton = document.getElementById(`history-game-${historyReturnGame.current}`)
+      const bounds = historyButton?.getBoundingClientRect()
+      if (bounds && bounds.bottom > 0 && bounds.top < window.innerHeight) {
+        historyButton?.focus({ preventScroll: true })
+        return
+      }
+    }
+    pageHeading.current?.focus({ preventScroll: true })
+  }, [screen])
 
   return (
     <main className="sheet">
       <div className="frame">
       <header className="page-header">
         <div className="page-heading">
-          <div className="page-title">
-            <h1>
+          <div className="page-title" key={screen}>
+            <h1 ref={pageHeading} tabIndex={-1}>
               {displayedGame ? (
                 displayedGame.title || <PlayedAt playedAt={displayedGame.playedAt} />
               ) : sharedView ? (
@@ -917,7 +1094,12 @@ export function App() {
         {showClubNav ? (
           <div className="page-nav">
             {enteringGame || canGoBack ? (
-              <button type="button" className="header-button club-back-action" onClick={canGoBack ? backFromGame : showClub}>
+              <button
+                type="button"
+                className="header-button club-back-action"
+                disabled={isSaving}
+                onClick={canGoBack ? backFromGame : showClub}
+              >
                 <span aria-hidden="true">‹ </span>Back
               </button>
             ) : !displayedGame ? (
@@ -937,7 +1119,7 @@ export function App() {
                 </button>
               ) : null}
               {!displayedGame ? (
-                <button type="button" className="header-button" aria-label="Switch club" onClick={switchClub}>
+                <button type="button" className="header-button" aria-label="Switch club" disabled={isSaving} onClick={switchClub}>
                   Switch<span className="switch-suffix"> club</span>
                 </button>
               ) : null}
@@ -946,15 +1128,15 @@ export function App() {
         ) : showingDoor ? (
           <div className="page-nav">
             <nav className="page-tabs" aria-label="Club access">
-              <button type="button" aria-current={!creating ? 'page' : undefined} onClick={showOpenClub}>
+              <button type="button" aria-current={!creating ? 'page' : undefined} disabled={doorPending} onClick={showOpenClub}>
                 Join
               </button>
-              <button type="button" aria-current={creating ? 'page' : undefined} onClick={showCreateClub}>
+              <button type="button" aria-current={creating ? 'page' : undefined} disabled={doorPending} onClick={showCreateClub}>
                 Create
               </button>
             </nav>
             {opened ? (
-              <button type="button" className="header-button" onClick={leaveDoor}>Cancel</button>
+              <button type="button" className="header-button" disabled={doorPending} onClick={leaveDoor}>Cancel</button>
             ) : null}
           </div>
         ) : isSharedView ? (
@@ -977,8 +1159,12 @@ export function App() {
         ) : null}
       </header>
 
+      <div className="page-content" key={screen}>
       {displayedGame ? (
         <section className="history">
+          {!isSharedView && displayedGame.id === savedGameId ? (
+            <p className="game-saved" role="status">Game saved</p>
+          ) : null}
           <div className="hand-head">
             <span>Name</span>
             <span>
@@ -1062,7 +1248,7 @@ export function App() {
         </section>
       ) : showingDoor ? (
         <section className="panel door">
-          <form onSubmit={creating ? createClubDoor : openClubDoor}>
+          <form onSubmit={submitClubDoor} aria-busy={doorPending}>
             {creating ? (
               <>
                 <label>
@@ -1080,21 +1266,37 @@ export function App() {
             ) : (
               <label>
                 Club password
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={readPassword}
-                  onChange={(event) => setReadPassword(event.target.value)}
-                />
+                {usingLegacyPassword ? (
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={readPassword}
+                    onChange={(event) => changeClubPassword(event.target.value)}
+                  />
+                ) : (
+                  <ClubPasswordCode value={readPassword} onChange={changeClubPassword} />
+                )}
               </label>
             )}
             {doorMessage ? <p className="share-note" role="alert">{doorMessage}</p> : null}
             <div className="form-actions">
-              <button type="submit" className="record">
-                {creating ? 'Create club' : 'Join club'}
+              <button type="submit" className="record" disabled={doorPending}>
+                {doorPending ? (creating ? 'Creating club…' : 'Joining club…') : (creating ? 'Create club' : 'Join club')}
               </button>
             </div>
+            {!creating ? (
+              <button
+                type="button"
+                className="nav-link password-mode"
+                onClick={() => {
+                  setUsingLegacyPassword(!usingLegacyPassword)
+                  changeClubPassword('')
+                }}
+              >
+                {usingLegacyPassword ? 'Use a six-digit password' : 'Use an older password'}
+              </button>
+            ) : null}
           </form>
         </section>
       ) : page === 'club' || sharedClub ? (
@@ -1103,16 +1305,12 @@ export function App() {
             <p className="share-note">Could not reach the server. Showing the last saved games.</p>
           ) : null}
           {!sharedClub && booting && !opened ? (
-            <p className="empty">Opening club…</p>
+            <div className="panel status-panel" role="status"><p className="share-note">Opening club…</p></div>
           ) : shownClub.length === 0 ? (
-            showClubNav ? (
-              <div className="panel club-empty">
-                <span className="club-empty-suit" aria-hidden="true">♣︎</span>
-                <h2>No games yet</h2>
-              </div>
-            ) : (
-              <p className="empty">No games yet</p>
-            )
+            <div className="panel club-empty">
+              <span className="club-empty-suit" aria-hidden="true">♣︎</span>
+              <h2>No games yet</h2>
+            </div>
           ) : (
             <>
               <div className="board">
@@ -1182,7 +1380,12 @@ export function App() {
                       </form>
                     ) : (
                       <>
-                        <button type="button" className="open-game" onClick={() => openGameDetail(game.id)}>
+                        <button
+                          type="button"
+                          className="open-game"
+                          id={`history-game-${game.id}`}
+                          onClick={() => openGameDetail(game.id)}
+                        >
                           {game.title ? <span className="game-title">{game.title}</span> : null}
                           <PlayedAt playedAt={game.playedAt} />
                         </button>
@@ -1205,7 +1408,7 @@ export function App() {
           )}
         </section>
       ) : (
-        <section className="game-page">
+        <fieldset className="game-page" disabled={isSaving} aria-label="Game editor">
           <div className="panel game-setup">
             <label className="unit">
               <span>One buy-in</span>
@@ -1264,48 +1467,36 @@ export function App() {
             {avatarError ? <p className="share-note" role="alert">{avatarError}</p> : null}
           </div>
 
-          <div className="ledger" hidden={session.players.length === 0}>
+          <div className="panel ledger" hidden={session.players.length === 0}>
             {session.players.length > 0 && (
               <div className="columns" aria-hidden="true">
                 <span>Name</span>
                 <span>Buy-ins</span>
                 <span>Left</span>
                 <span>Net</span>
-                <span />
               </div>
             )}
             <ul className="players">
               {session.players.map((player) => {
                 const net = hasBuyIn ? playerNet(player, session.oneBuyIn) : null
                 const tone = net === null ? 'even' : net > 0 ? 'up' : net < 0 ? 'down' : 'even'
+                const playerName = player.name || 'Player'
+                const playerDetailsOpen = editingPlayerId === player.id
+                const detailsId = `player-details-${player.id}`
                 return (
                   <li key={player.id} className="player">
-                    <div className="player-name">
-                      <AvatarPicker
-                        name={player.name || 'Player'}
-                        src={player.avatar ?? photoFor(player.name)}
-                        label={`Photo for ${player.name || 'player'}`}
-                        onFile={(file) => {
-                          void chooseAvatar(file, (image) => {
-                            updatePlayer(player.id, { avatar: image })
-                            if (player.name.trim()) void persistAvatar(player.name, image)
-                          })
-                        }}
-                      />
-                      <input
-                        aria-label={`Name for ${player.name || 'player'}`}
-                        className="name"
-                        value={player.name}
-                        onChange={(event) => {
-                          const nextName = event.target.value
-                          if (player.avatar && avatarKey(nextName) !== avatarKey(player.name)) {
-                            updatePlayer(player.id, { name: nextName, avatar: null })
-                            return
-                          }
-                          updatePlayer(player.id, { name: nextName })
-                        }}
-                      />
-                    </div>
+                    <button
+                      type="button"
+                      className="player-name"
+                      title={playerName}
+                      aria-label={`Player options for ${playerName}`}
+                      aria-expanded={playerDetailsOpen}
+                      aria-controls={playerDetailsOpen ? detailsId : undefined}
+                      onClick={() => setEditingPlayerId(playerDetailsOpen ? null : player.id)}
+                    >
+                      <PlayerAvatar name={playerName} src={player.avatar ?? photoFor(player.name)} />
+                      <span className="player-label-text">{playerName}</span>
+                    </button>
                     <div className="player-buy-ins">
                       <span className="player-label" aria-hidden="true">Buy-ins</span>
                       <div className="stepper">
@@ -1350,14 +1541,45 @@ export function App() {
                       <span className="player-label" aria-hidden="true">Net</span>
                       <p className={`net ${tone}`}>{net === null ? '—' : formatSigned(net)}</p>
                     </div>
-                    <button
-                      type="button"
-                      className="remove"
-                      aria-label={`Remove ${player.name || 'player'}`}
-                      onClick={() => removePlayer(player.id)}
-                    >
-                      Remove
-                    </button>
+                    {playerDetailsOpen ? (
+                      <div id={detailsId} className="player-details">
+                        <label>
+                          <span>Name</span>
+                          <input
+                            aria-label={`Name for ${playerName}`}
+                            className="name"
+                            value={player.name}
+                            onChange={(event) => {
+                              const name = event.target.value
+                              const avatar = avatarKey(name) !== avatarKey(player.name) ? null : player.avatar
+                              updatePlayer(player.id, { name, avatar })
+                            }}
+                          />
+                        </label>
+                        <div className="player-detail-actions">
+                          <AvatarPicker
+                            name={playerName}
+                            src={player.avatar ?? photoFor(player.name)}
+                            label={`Photo for ${playerName}`}
+                            caption="Photo"
+                            onFile={(file) => {
+                              void chooseAvatar(file, (image) => {
+                                updatePlayer(player.id, { avatar: image })
+                                if (player.name.trim()) void persistAvatar(player.name, image)
+                              })
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="remove"
+                            aria-label={`Remove ${playerName}`}
+                            onClick={() => removePlayer(player.id)}
+                          >
+                            Remove player
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                   </li>
                 )
               })}
@@ -1379,32 +1601,48 @@ export function App() {
             </div>
             <div>
               <dt>Off by</dt>
-              <dd className={!hasBuyIn || summary.offBy === 0 ? 'even' : summary.offBy > 0 ? 'up' : 'down'}>
-                {hasBuyIn ? formatSigned(summary.offBy) : '—'}
+              <dd className={!hasFinalBalance || summary.offBy === 0 ? 'even' : summary.offBy > 0 ? 'up' : 'down'}>
+                {hasFinalBalance ? formatSigned(summary.offBy) : '—'}
               </dd>
             </div>
           </dl>
 
-          <div className="actions">
+          <div className="panel actions">
+            {!hasBuyIn || missingNames || missingStacks.length > 0 || balanceMessage ? (
+              <div className="game-checks" id="game-checks" aria-live="polite">
+                {!hasBuyIn ? <p>Enter a buy-in amount greater than 0.</p> : null}
+                {missingNames ? <p>Enter a name for each player.</p> : null}
+                {missingStacks.length > 0 ? (
+                  <p>Enter chips left for {missingStacks.join(', ')}. Enter 0 for anyone who ran out of chips.</p>
+                ) : null}
+                {balanceMessage ? <p>{balanceMessage}</p> : null}
+              </div>
+            ) : null}
             {namingGame ? (
               <form
                 className="save-name"
                 onSubmit={(event) => {
                   event.preventDefault()
-                  recordHand()
+                  if (!balanceMessage) void recordHand()
                 }}
               >
                 <label>
                   <span>Game name <small>optional</small></span>
-                  <input autoFocus value={gameName} onChange={(event) => setGameName(event.target.value)} />
+                  <input autoFocus={!balanceMessage} value={gameName} onChange={(event) => setGameName(event.target.value)} />
                 </label>
-                {writeError ? <p className="share-note">{writeError}</p> : null}
+                {writeError ? <p className="share-note" role="alert">{writeError}</p> : null}
                 <div className="form-actions">
                   <button type="button" className="cancel" onClick={cancelSave}>
                     Cancel
                   </button>
-                  <button type="submit" className="record" disabled={!canRecord}>
-                    Save
+                  <button
+                    type={balanceMessage ? 'button' : 'submit'}
+                    className="record"
+                    disabled={!canRecord || isSaving}
+                    aria-describedby={balanceMessage ? 'game-checks' : undefined}
+                    onClick={balanceMessage ? () => void recordHand() : undefined}
+                  >
+                    {isSaving ? 'Saving…' : balanceMessage ? 'Save anyway' : 'Save'}
                   </button>
                 </div>
               </form>
@@ -1434,8 +1672,9 @@ export function App() {
               </div>
             )}
           </div>
-        </section>
+        </fieldset>
       )}
+      </div>
       </div>
     </main>
   )

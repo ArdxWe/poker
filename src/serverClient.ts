@@ -205,11 +205,11 @@ export function legacyGames(): Game[] {
 let avatarWrites: Promise<unknown> = Promise.resolve()
 
 export async function savePlayerAvatar(name: string, image: string | null): Promise<ClubRecord | null> {
+  const token = readToken()
   const run = avatarWrites.then(async () => {
-    const token = readToken()
-    if (!token) return null
+    if (!token || readToken() !== token) return null
     const result = await post({ op: 'setAvatar', token, name, image })
-    if (!result.ok) return null
+    if (!result.ok || readToken() !== token) return null
     noteClubChange()
     return rememberClub(asClub(result))
   })
@@ -256,7 +256,10 @@ export function createBrowserClubClient(): ClubClient {
     async refresh(club) {
       const token = readToken()
       if (!token) return club
+      const seen = clubGeneration()
       const result = await post({ op: 'refresh', token })
+      if (readToken() !== token) return club
+      if (seen !== clubGeneration()) return readCachedClub() ?? club
       if (!result.ok) return club
       noteClubChange()
       return rememberClub(asClub(result))
@@ -299,6 +302,7 @@ export function createBrowserClubClient(): ClubClient {
       const token = readToken()
       if (!token) return { ok: false, reason: 'denied' }
       const result = await post({ op: 'save', token, writePassword, game })
+      if (readToken() !== token) return { ok: false, reason: 'denied' }
       if (!result.ok) return { ok: false, reason: result.reason === 'denied' ? 'denied' : 'failed' }
       noteClubChange()
       return { ok: true, club: rememberClub(asClub(result)) }
@@ -307,6 +311,7 @@ export function createBrowserClubClient(): ClubClient {
       const token = readToken()
       if (!token) return { ok: false, reason: 'denied' }
       const result = await post({ op: 'delete', token, writePassword, gameId })
+      if (readToken() !== token) return { ok: false, reason: 'denied' }
       if (!result.ok) return { ok: false, reason: result.reason === 'denied' ? 'denied' : 'failed' }
       noteClubChange()
       return { ok: true, club: rememberClub(asClub(result)) }

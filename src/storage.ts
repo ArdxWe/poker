@@ -9,9 +9,10 @@ export function emptySession(): Session {
   return { oneBuyIn: 200, players: [] }
 }
 
-export function loadSession(): Session {
+export function loadSession(clubId: string, adoptLegacy = false): Session {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(`${STORAGE_KEY}.${clubId}`)
+      ?? (adoptLegacy ? localStorage.getItem(STORAGE_KEY) : null)
     if (!raw) return emptySession()
     return normalizeSession(JSON.parse(raw))
   } catch {
@@ -19,8 +20,15 @@ export function loadSession(): Session {
   }
 }
 
-export function saveSession(session: Session): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
+export function saveSession(clubId: string, session: Session, adoptLegacy = false): void {
+  try {
+    const key = `${STORAGE_KEY}.${clubId}`
+    const migrating = adoptLegacy && localStorage.getItem(key) === null
+    localStorage.setItem(key, JSON.stringify(session))
+    if (migrating) localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // The draft remains editable in this tab if browser storage is unavailable.
+  }
 }
 
 export function loadClub(): Game[] {
