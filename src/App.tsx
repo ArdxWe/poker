@@ -321,10 +321,14 @@ export function App() {
   useEffect(() => {
     function onVisible() {
       if (document.visibilityState !== 'visible' || !opened) return
+      const generation = clubGeneration()
       void clubClient.refresh(opened).then((club) => {
         if (activeClubId.current !== opened.id) return
-        // A rejoin keeps the same club id and rotates the token. Leave that newer snapshot in place.
-        setOpened((current) => current === opened ? club : current)
+        // refresh() stores one new generation. Restore swaps the object without a new
+        // session, so that snapshot still belongs on screen. A rejoin or edit goes further.
+        setOpened((current) => (
+          current === opened || (club !== opened && clubGeneration() === generation + 1) ? club : current
+        ))
         setOffline(false)
       }).catch((error: unknown) => {
         if (activeClubId.current === opened.id && error instanceof CloudOfflineError) setOffline(true)
