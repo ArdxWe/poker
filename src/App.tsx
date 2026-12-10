@@ -108,8 +108,8 @@ function ClubPasswordCode({ value, onChange }: { value: string; onChange: (value
           updateSelection(input)
         }}
         onPaste={(event) => {
-          const code = event.clipboardData.getData('text').trim()
-          if (code.length !== CLUB_PASSWORD_LENGTH || /\D/.test(code)) return
+          const code = event.clipboardData.getData('text').replace(/\D/g, '')
+          if (code.length !== CLUB_PASSWORD_LENGTH) return
           event.preventDefault()
           event.currentTarget.setRangeText(code, 0, event.currentTarget.value.length, 'end')
           onChange(code)
@@ -323,7 +323,8 @@ export function App() {
       if (document.visibilityState !== 'visible' || !opened) return
       void clubClient.refresh(opened).then((club) => {
         if (activeClubId.current !== opened.id) return
-        setOpened(club)
+        // A rejoin keeps the same club id and rotates the token. Leave that newer snapshot in place.
+        setOpened((current) => current === opened ? club : current)
         setOffline(false)
       }).catch((error: unknown) => {
         if (activeClubId.current === opened.id && error instanceof CloudOfflineError) setOffline(true)

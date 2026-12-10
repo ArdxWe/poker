@@ -226,6 +226,22 @@ export function clearLegacyGames() {
   browserClubs.clear()
 }
 
+function publishSavedClub(
+  result: ClubResponse,
+  token: string,
+  reflected: (club: ClubRecord) => boolean,
+): WriteResult {
+  if (!result.ok) return { ok: false, reason: result.reason === 'denied' ? 'denied' : 'failed' }
+  const saved = asClub(result)
+  if (readToken() !== token) {
+    const current = readCachedClub()
+    // The write committed. A newer session wins when it already shows that result.
+    if (current && (current.id !== saved.id || reflected(current))) return { ok: true, club: current }
+  }
+  noteClubChange()
+  return { ok: true, club: rememberClub(saved) }
+}
+
 export function createBrowserClubClient(): ClubClient {
   return {
     mode: 'cloud',
@@ -258,8 +274,8 @@ export function createBrowserClubClient(): ClubClient {
       if (!token) return club
       const seen = clubGeneration()
       const result = await post({ op: 'refresh', token })
-      if (readToken() !== token) return club
-      if (seen !== clubGeneration()) return readCachedClub() ?? club
+      // The token or club changed while this request was in flight. Keep the newer session.
+      if (readToken() !== token || seen !== clubGeneration()) return readCachedClub() ?? club
       if (!result.ok) return club
       noteClubChange()
       return rememberClub(asClub(result))
@@ -302,19 +318,13 @@ export function createBrowserClubClient(): ClubClient {
       const token = readToken()
       if (!token) return { ok: false, reason: 'denied' }
       const result = await post({ op: 'save', token, writePassword, game })
-      if (readToken() !== token) return { ok: false, reason: 'denied' }
-      if (!result.ok) return { ok: false, reason: result.reason === 'denied' ? 'denied' : 'failed' }
-      noteClubChange()
-      return { ok: true, club: rememberClub(asClub(result)) }
+      return publishSavedClub(result, token, (club) => club.games.some((item) => item.id === game.id))
     },
     async deleteGame(_club, gameId, writePassword): Promise<WriteResult> {
       const token = readToken()
       if (!token) return { ok: false, reason: 'denied' }
       const result = await post({ op: 'delete', token, writePassword, gameId })
-      if (readToken() !== token) return { ok: false, reason: 'denied' }
-      if (!result.ok) return { ok: false, reason: result.reason === 'denied' ? 'denied' : 'failed' }
-      noteClubChange()
-      return { ok: true, club: rememberClub(asClub(result)) }
+      return publishSavedClub(result, token, (club) => club.games.every((item) => item.id !== gameId))
     },
     async importGames(_club, games, writePassword): Promise<WriteResult> {
       const token = readToken()
