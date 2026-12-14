@@ -194,21 +194,48 @@ button:disabled {
 }
 
 .frame {
-  --header-inset: clamp(0.9rem, 3vw, 1.65rem);
+  --page-inset: clamp(0.9rem, 3vw, 1.65rem);
+  --page-gap: 1rem;
+  --panel-radius: 1rem;
   width: min(100%, var(--frame-max-width, 44rem));
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 1.15rem;
+  gap: var(--page-gap);
   flex: 1;
+}
+
+.page-content {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-title {
+    animation: page-title-enter 160ms ease-out;
+  }
+
+  .page-content {
+    animation: page-content-enter 190ms ease-out;
+  }
+
+  @keyframes page-title-enter {
+    from { opacity: 0.55; }
+  }
+
+  @keyframes page-content-enter {
+    from {
+      opacity: 0.6;
+      transform: translateY(5px);
+    }
+  }
 }
 
 .page-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
-  padding: var(--header-inset);
-  border-radius: 1.2rem;
+  padding: var(--page-inset);
+  border-radius: var(--panel-radius);
   background: radial-gradient(ellipse at top right, #365679, transparent 68%), #182b45;
   color: #fffefa;
   box-shadow: 0 10px 26px #182b4526;
@@ -303,25 +330,17 @@ button:disabled {
   padding-inline: 0.75rem;
 }
 
-.page-header .page-tabs button[aria-current] {
+.page-header .page-tabs button[aria-current],
+.page-header .new-game-action {
   border-color: transparent;
   background: #dce9fa;
   color: #1c3554;
 }
 
-.page-header .page-tabs button[aria-current]:is(:hover, :focus-visible) {
-  background: #edf4fe;
-}
-
-.page-header .new-game-action {
-  border-color: transparent;
-  background: #e8c78a;
-  color: #392a16;
-}
-
+.page-header .page-tabs button[aria-current]:is(:hover, :focus-visible),
 .page-header .new-game-action:is(:hover, :focus-visible) {
-  background: #f3dba9;
-  color: #392a16;
+  background: #edf4fe;
+  color: #1c3554;
 }
 
 .page-tools {
@@ -339,8 +358,6 @@ button:disabled {
 
 .page-tools .share-action {
   width: 4.25rem;
-  border-color: transparent;
-  background: transparent;
 }
 
 .page-title {
@@ -387,6 +404,10 @@ button:disabled {
   font: 500 clamp(1.8rem, 5vw, 2.75rem) / 1.25 Georgia, serif;
   letter-spacing: -0.035em;
   padding-bottom: 0.08em;
+}
+
+.page-heading h1:focus {
+  outline: none;
 }
 
 .game-club-name {
@@ -457,9 +478,15 @@ h1 .when-clock {
 .history {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--page-gap);
   width: 100%;
   margin: 0;
+}
+
+.game-page {
+  min-width: 0;
+  padding: 0;
+  border: 0;
 }
 
 .club {
@@ -486,11 +513,30 @@ h1 .when-clock {
 }
 
 .game-page .actions {
-  padding: 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  background: var(--card);
-  box-shadow: var(--surface-shadow);
+  display: grid;
+  gap: 0.75rem;
+}
+
+.game-checks {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--ink);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.game-checks p {
+  margin: 0;
+}
+
+.game-saved {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.55rem;
+  background: var(--felt-soft);
+  color: var(--felt-deep);
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
 .club > .share-note,
@@ -561,7 +607,7 @@ h1 .when-clock {
 
 .ledger {
   display: grid;
-  grid-template-columns: minmax(6rem, 1fr) max-content 5.75rem max-content max-content;
+  grid-template-columns: minmax(6rem, 1fr) max-content 5.75rem max-content;
   column-gap: 0.85rem;
   align-items: center;
   margin-top: 1.15rem;
@@ -631,6 +677,41 @@ h1 .when-clock {
 .name {
   width: 100%;
   padding: 0.4rem 0.6rem;
+}
+
+.player-details {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--field);
+}
+
+.player-details > label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.player-details .name {
+  min-height: var(--control-height);
+  color: var(--ink);
+}
+
+.player-detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.player-detail-actions .avatar-picker {
+  min-height: var(--control-height);
 }
 
 .net,
@@ -897,7 +978,7 @@ h1 .when-clock {
   }
 
   .game-page .ledger:not([hidden]) {
-    grid-template-columns: minmax(3.2rem, 1fr) 5.65rem 3rem 3.65rem 1.8rem;
+    grid-template-columns: minmax(0, 1fr) 7rem 3.125rem 2.75rem;
     column-gap: 0.2rem;
     padding-inline: 0.35rem;
   }
@@ -916,25 +997,18 @@ h1 .when-clock {
 
   .player .player-name {
     gap: 0.2rem;
+    padding-inline: 0.2rem;
   }
 
   .player .player-name .avatar {
-    width: 1rem;
-    height: 1rem;
-    flex-basis: 1rem;
+    display: none;
   }
 
-  .player .name,
   .player .left input {
     width: 100%;
     min-height: var(--control-height);
     padding-inline: 0.15rem;
-    font-size: 0.8rem;
-  }
-
-  .player .remove {
-    width: 100%;
-    font-size: 0;
+    font-size: 1rem;
   }
 
   .player .net {
@@ -943,9 +1017,9 @@ h1 .when-clock {
 
   .player .stepper {
     display: grid;
-    grid-template-columns: 1.4rem minmax(0, 1fr) 1.4rem;
+    grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
     gap: 0;
-    padding: 0.08rem;
+    padding: 0;
   }
 
   .player .stepper button,
@@ -956,12 +1030,12 @@ h1 .when-clock {
   }
 
   .player .stepper button {
-    font-size: 0.9rem;
+    font-size: 1.1rem;
   }
 
   .player .stepper input {
     padding-inline: 0;
-    font-size: 0.75rem;
+    font-size: 1rem;
   }
 
   .add-row {
@@ -974,12 +1048,6 @@ h1 .when-clock {
   .add input {
     width: 100%;
     min-width: 0;
-  }
-
-  .player .remove::before {
-    content: "\00d7";
-    font-size: 1.25rem;
-    line-height: 1;
   }
 
   .game-name {
@@ -1170,24 +1238,27 @@ h1 .when-clock {
 .panel,
 .board,
 .history {
-  padding: clamp(1rem, 4vw, 1.65rem);
+  padding: var(--page-inset);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--panel-radius);
   background: var(--card);
   box-shadow: var(--surface-shadow);
 }
 
+.door,
 .pass-page,
 .status-panel {
   width: min(100%, 28rem);
 }
 
-.door {
-  padding-inline: calc(var(--header-inset) - 1px);
+.door .record,
+.pass-page .record {
+  width: 100%;
 }
 
-.door .record {
-  width: 100%;
+.door form[aria-busy='true'] .record {
+  cursor: progress;
+  opacity: 0.8;
 }
 
 .door form,
@@ -1204,10 +1275,6 @@ h1 .when-clock {
 
 .game-page .ledger {
   padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  background: var(--card);
-  box-shadow: var(--surface-shadow);
 }
 
 .door label,
@@ -1256,6 +1323,44 @@ h1 .when-clock {
 .save-name input:focus {
   border-color: var(--felt);
   outline: none;
+}
+
+.club-code {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(0.35rem, 2vw, 0.65rem);
+  width: min(100%, 24rem);
+}
+
+.club-code input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.club-code-slot {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 1.5px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--field);
+  font-size: 0.8rem;
+}
+
+.club-code:focus-within .club-code-slot.active {
+  border-color: var(--felt);
+  outline: 2px solid var(--felt);
+  outline-offset: -2px;
+}
+
+.door .password-mode {
+  justify-self: start;
+  font-size: 0.9rem;
 }
 
 .club-actions {
@@ -1382,10 +1487,6 @@ h1 .when-clock {
 
 .club > h2:not(:first-child) {
   margin-top: 1.6rem;
-}
-
-.club {
-  gap: 1.5rem;
 }
 
 .board {
@@ -1598,9 +1699,35 @@ h1 .when-clock {
   min-width: 0;
 }
 
-.player-name .name {
-  flex: 1 1 auto;
-  width: auto;
+.player-name {
+  min-height: var(--control-height);
+  gap: 0.35rem;
+  padding: 0 0.3rem;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 0.95rem;
+  text-align: left;
+}
+
+.player-name::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 0.3rem;
+  height: 0.3rem;
+  margin-inline-start: auto;
+  border: solid var(--felt);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.player-name:hover,
+.player-name[aria-expanded='true'] {
+  border-color: var(--line);
+  background: var(--field);
+}
+
+.player-name .player-label-text {
+  white-space: nowrap;
 }
 
 .player-label-text {
@@ -1812,7 +1939,6 @@ h1 .when-clock {
 
 .history {
   gap: 0;
-  padding-inline: clamp(0.65rem, 3vw, 1.4rem);
 }
 
 .hand-head,
@@ -1979,20 +2105,6 @@ input[type='number'] {
   }
 }
 
-@media (max-width: 24rem) {
-  .page-heading {
-    min-height: 3.5rem;
-  }
-
-  .page-heading h1 {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
-
 @media (max-width: 36rem) {
   .hand-head,
   .hand-total,
@@ -2013,5 +2125,25 @@ input[type='number'] {
   .standings li {
     grid-template-columns: 1.7rem minmax(0, 1fr) var(--col-mid) var(--col-end);
     column-gap: 0.45rem;
+  }
+}
+
+@media (max-width: 24rem) {
+  .page-heading {
+    min-height: 3.5rem;
+  }
+
+  .page-heading h1 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .hand-head,
+  .hand-total,
+  .hand li {
+    grid-template-columns: minmax(0, 1fr) 3.5rem 3.25rem 3.75rem;
   }
 }
