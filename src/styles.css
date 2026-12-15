@@ -1245,8 +1245,10 @@ h1 .when-clock {
   box-shadow: var(--surface-shadow);
 }
 
-.door,
-.pass-page,
+.frame:has(.door, .pass-page) {
+  --frame-max-width: 28rem;
+}
+
 .status-panel {
   width: min(100%, 28rem);
 }
