@@ -1249,6 +1249,10 @@ h1 .when-clock {
   --frame-max-width: 28rem;
 }
 
+.frame:has(.door, .pass-page) .header-suits {
+  display: none;
+}
+
 .status-panel {
   width: min(100%, 28rem);
 }
