@@ -506,6 +506,7 @@ export function App() {
   const [sharedView, setSharedView] = useState<SharedView | null>(readSharedView)
   const [openSharedGameId, setOpenSharedGameId] = useState<string | null>(null)
   const [confirmingGameId, setConfirmingGameId] = useState<string | null>(null)
+  const [removingGameId, setRemovingGameId] = useState<string | null>(null)
   const [shareFlash, setShareFlash] = useState('')
   const [shareFlashFor, setShareFlashFor] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -564,7 +565,6 @@ export function App() {
   const remarkCommitters = useRef(new Set<() => void>())
   const pendingNoteOps = useRef<PendingNoteOp[]>([])
   const noteOpSeq = useRef(0)
-  const cancelledNoteGames = useRef(new Set<string>())
   const noteQueue = useRef(Promise.resolve())
   const noteErrorRef = useRef(noteErrors)
   const leavingShare = useRef(false)
@@ -756,7 +756,7 @@ export function App() {
       noteErrorRef.current = new Map()
       setNoteErrors(noteErrorRef.current)
       pendingNoteOps.current = []
-      cancelledNoteGames.current.clear()
+      setRemovingGameId(null)
       draftPick.current += 1
       draftPhoto.current = null
       failedAvatarSaves.current.clear()
@@ -1032,37 +1032,33 @@ export function App() {
     }
   }
 
-  async function removeGame(id: string) {
-    if (!opened) return
+  function removeGame(id: string) {
+    if (!opened || removingGameId) return
     const clubId = opened.id
-    cancelledNoteGames.current.add(id)
-    pendingNoteOps.current = pendingNoteOps.current.filter((op) => !(op.clubId === clubId && op.gameId === id))
-    setNoteTick((tick) => tick + 1)
-    clearCommentDraft(id)
-    clearNoteFailure(id)
-    await noteQueue.current
-    if (activeClubId.current !== clubId) return
-    let removed: Awaited<ReturnType<typeof clubClient.deleteGame>>
-    try {
-      removed = await clubClient.deleteGame(opened, id, '')
-    } catch {
-      if (activeClubId.current === clubId) {
-        cancelledNoteGames.current.delete(id)
-        setWriteError('Could not remove that game.')
-      }
-      return
-    }
-    if (activeClubId.current !== clubId) return
-    if (!removed.ok) {
-      cancelledNoteGames.current.delete(id)
-      setWriteError('Could not remove that game.')
-      return
-    }
-    setOpened(removed.club)
-    setOffline(false)
+    setRemovingGameId(id)
     setWriteError('')
-    setConfirmingGameId(null)
-    if (openGameId === id) setOpenGameId(null)
+    // Serialize deletion with note writes. A failed delete must leave retryable edits intact.
+    noteQueue.current = noteQueue.current.then(async () => {
+      if (activeClubId.current !== clubId) return
+      try {
+        const removed = await clubClient.deleteGame(opened, id, '')
+        if (activeClubId.current !== clubId) return
+        if (!removed.ok) {
+          setWriteError('Could not remove that game.')
+          return
+        }
+        clearCommentDraft(id)
+        clearNoteFailure(id)
+        setOpened(removed.club)
+        setOffline(false)
+        setConfirmingGameId((current) => current === id ? null : current)
+        setOpenGameId((current) => current === id ? null : current)
+      } catch {
+        if (activeClubId.current === clubId) setWriteError('Could not remove that game.')
+      } finally {
+        if (activeClubId.current === clubId) setRemovingGameId(null)
+      }
+    })
   }
 
   function withPendingNotes(game: Game): Game {
@@ -1129,9 +1125,9 @@ export function App() {
     setNoteTick((tick) => tick + 1)
     noteQueue.current = noteQueue.current.then(async () => {
       try {
-        if (activeClubId.current !== clubId || cancelledNoteGames.current.has(gameId)) return
+        if (activeClubId.current !== clubId) return
         const saved = await saveGameNotes(gameId, patch)
-        if (activeClubId.current !== clubId || cancelledNoteGames.current.has(gameId)) return
+        if (activeClubId.current !== clubId) return
         if (!saved.ok) {
           if (saved.reason === 'missing') {
             clearNoteFailure(gameId)
@@ -1156,7 +1152,7 @@ export function App() {
         }
         setOffline(false)
       } catch {
-        if (activeClubId.current === clubId && !cancelledNoteGames.current.has(gameId)) {
+        if (activeClubId.current === clubId) {
           reportNoteFailure(gameId, patch)
         }
       } finally {
@@ -1884,7 +1880,7 @@ export function App() {
             <div className="board unsaved-games" role="alert">
               <p>Some changes could not be saved. Open each game to review them before sharing.</p>
               {unsavedGames.map((game) => (
-                <button type="button" className="nav-link" key={game.id} onClick={() => openGameDetail(game.id)}>
+                <button type="button" className="nav-link" key={game.id} disabled={removingGameId === game.id} onClick={() => openGameDetail(game.id)}>
                   {game.title || formatPlayedAt(game.playedAt)}
                 </button>
               ))}
@@ -1956,6 +1952,7 @@ export function App() {
                         <button
                           type="button"
                           className="cancel"
+                          disabled={removingGameId === game.id}
                           onClick={() => {
                             setConfirmingGameId(null)
                             setWriteError('')
@@ -1963,8 +1960,8 @@ export function App() {
                         >
                           Cancel
                         </button>
-                        <button type="submit" className="danger">
-                          Remove
+                        <button type="submit" className="danger" disabled={Boolean(removingGameId)}>
+                          {removingGameId === game.id ? 'Removing…' : 'Remove'}
                         </button>
                       </form>
                     ) : (
@@ -1973,6 +1970,7 @@ export function App() {
                           type="button"
                           className="open-game"
                           id={`history-game-${game.id}`}
+                          disabled={removingGameId === game.id}
                           onClick={() => openGameDetail(game.id)}
                         >
                           {game.title ? <span className="game-title">{game.title}</span> : null}
@@ -1983,7 +1981,7 @@ export function App() {
                           {shareLabel(game.id, 'Share')}
                         </button>
                         {sharedClub || !opened ? null : (
-                          <button type="button" className="remove" onClick={() => setConfirmingGameId(game.id)}>
+                          <button type="button" className="remove" disabled={Boolean(removingGameId)} onClick={() => setConfirmingGameId(game.id)}>
                             Remove
                           </button>
                         )}
