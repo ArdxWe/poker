@@ -49,12 +49,28 @@ test('a share keeps each vibe and the game comment', () => {
   assert.equal(messy?.players[0]?.vibe, undefined)
 })
 
+test('inline game and club shares retain the original note and appended comments', () => {
+  const game = {
+    ...sample,
+    comment: 'Original',
+    comments: [
+      { id: 'c1', text: 'First\ncomment', createdAt: '2026-11-08T12:01:00.000Z' },
+      { id: 'c2', text: 'Second', createdAt: '2026-11-08T12:02:00.000Z' },
+    ],
+  }
+  assert.deepEqual(decodeGameShare(encodeGameShare(game)), game)
+  assert.deepEqual(decodeClubShare(encodeClubShare([game])), [game])
+})
+
 test('a share keeps every comment on a player', () => {
   const noted = {
     ...sample,
     players: sample.players.map((player, index) => (
       index === 0
-        ? { ...player, remarks: [{ id: 'r1', text: 'Too loose.' }, { id: 'r2', text: 'Nice bluff.' }] }
+        ? { ...player, remarks: [
+            { id: 'r1', text: 'Too loose.' },
+            { id: 'r2', text: 'Nice bluff.', createdAt: '2026-11-08T12:10:00.000Z' },
+          ] }
         : player
     )),
   }
@@ -63,7 +79,7 @@ test('a share keeps every comment on a player', () => {
     ...noted,
     players: noted.players.map((player, index) => (
       index === 0
-        ? { ...player, remarks: [{ id: 'r1', text: '   ' }, { id: 'ok', text: 'Kept' }, { text: 'no id' }] }
+        ? { ...player, remarks: [{ id: 'r1', text: '   ' }, { id: 'ok', text: 'Kept', createdAt: 'invalid' }, { text: 'no id' }] }
         : player
     )),
   }))

@@ -87,10 +87,15 @@ export function readGameComment(value: unknown): string | undefined {
 export const PLAYER_REMARK_LIMIT = 140
 export const PLAYER_REMARK_CAP = 20
 
-export type PlayerRemark = {
+export type CommentEntry = {
   id: string
   text: string
+  /** UTC timestamp. Older comments have no recorded time. */
+  createdAt?: string
 }
+
+export type PlayerRemark = CommentEntry
+type CommentPatch = { id: string; text: string | null; createdAt?: string }
 
 export function readRemarkId(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -105,21 +110,45 @@ export function readPlayerRemarkText(value: unknown): string | undefined {
   return text ? text : undefined
 }
 
-export function readPlayerRemarks(value: unknown): PlayerRemark[] | undefined {
+function readComments(value: unknown, readText: typeof readGameComment, limit = Infinity): CommentEntry[] | undefined {
   if (!Array.isArray(value)) return undefined
   const seen = new Set<string>()
-  const remarks: PlayerRemark[] = []
+  const remarks: CommentEntry[] = []
   for (const item of value) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const record = item as { id?: unknown; text?: unknown }
+    const record = item as { id?: unknown; text?: unknown; createdAt?: unknown }
     const id = readRemarkId(record.id)
-    const text = readPlayerRemarkText(record.text)
+    const text = readText(record.text)
     if (!id || !text || seen.has(id)) continue
     seen.add(id)
-    remarks.push({ id, text })
-    if (remarks.length >= PLAYER_REMARK_CAP) break
+    const remark: CommentEntry = { id, text }
+    if (typeof record.createdAt === 'string' && Number.isFinite(Date.parse(record.createdAt))) {
+      remark.createdAt = new Date(record.createdAt).toISOString()
+    }
+    remarks.push(remark)
+    if (remarks.length >= limit) break
   }
   return remarks.length > 0 ? remarks : undefined
+}
+
+export function readPlayerRemarks(value: unknown) {
+  return readComments(value, readPlayerRemarkText, PLAYER_REMARK_CAP)
+}
+
+export function readGameComments(value: unknown) {
+  return readComments(value, readGameComment)
+}
+
+function updateComments(entries: CommentEntry[] | undefined, patch: CommentPatch, readText: typeof readGameComment, limit = Infinity) {
+  if (patch.text === null) {
+    const kept = entries?.filter((entry) => entry.id !== patch.id)
+    return kept?.length ? kept : undefined
+  }
+  const text = readText(patch.text)
+  if (!text || (entries && (entries.length >= limit || entries.some((entry) => entry.id === patch.id)))) return entries
+  const entry: CommentEntry = { id: patch.id, text }
+  if (patch.createdAt) entry.createdAt = patch.createdAt
+  return [...(entries ?? []), entry]
 }
 
 export type GamePlayer = {
@@ -139,15 +168,17 @@ export type Game = {
   playedAt: string
   oneBuyIn: number
   players: GamePlayer[]
-  /** A note about the whole game. Omitted when blank. */
+  /** Original single note, shown before the newer comments. */
   comment?: string
+  comments?: CommentEntry[]
 }
 
 export type GameNotePatch = {
   vibe?: { name: string; score: VibeScore | null }
   comment?: string | null
+  gameComment?: CommentPatch
   /** Add a comment when `text` is a string. Remove that comment when `text` is null. */
-  remark?: { name: string; id: string; text: string | null }
+  remark?: CommentPatch & { name: string }
 }
 
 export function applyGameNotePatch(game: Game, patch: GameNotePatch): Game {
@@ -167,27 +198,24 @@ export function applyGameNotePatch(game: Game, patch: GameNotePatch): Game {
     next = { ...next, players }
   }
   if (patch.remark) {
-    const key = nameKey(patch.remark.name)
-    const remarkId = patch.remark.id
-    const remarkText = patch.remark.text
+    const remark = patch.remark
+    const key = nameKey(remark.name)
     const players = next.players.map((player) => {
       if (nameKey(player.name) !== key) return player
-      const remarks = player.remarks ?? []
-      if (remarkText === null) {
-        const kept = remarks.filter((remark) => remark.id !== remarkId)
-        if (kept.length === remarks.length) return player
-        if (kept.length === 0) {
-          const cleared = { ...player }
-          delete cleared.remarks
-          return cleared
-        }
-        return { ...player, remarks: kept }
-      }
-      const text = readPlayerRemarkText(remarkText)
-      if (!text || remarks.some((remark) => remark.id === remarkId) || remarks.length >= PLAYER_REMARK_CAP) return player
-      return { ...player, remarks: [...remarks, { id: remarkId, text }] }
+      const remarks = updateComments(player.remarks, remark, readPlayerRemarkText, PLAYER_REMARK_CAP)
+      if (remarks === player.remarks) return player
+      const updated = { ...player }
+      if (remarks) updated.remarks = remarks
+      else delete updated.remarks
+      return updated
     })
     next = { ...next, players }
+  }
+  if (patch.gameComment) {
+    const comments = updateComments(next.comments, patch.gameComment, readGameComment)
+    next = { ...next }
+    if (comments) next.comments = comments
+    else delete next.comments
   }
   if ('comment' in patch && patch.comment !== undefined) {
     const comment = patch.comment === null ? undefined : readGameComment(patch.comment)

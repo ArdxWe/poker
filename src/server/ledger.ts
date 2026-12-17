@@ -1,6 +1,6 @@
 import { avatarsFor, avatarKey, isAvatarImage, readAvatarMap, AVATAR_LIMIT, type AvatarMap } from '../avatar.ts'
 import { digestSecret } from '../clubs.ts'
-import { applyGameNotePatch, readPlayerRemarkText, readRemarkId, readVibe, type Game, type GameNotePatch } from '../ledger.ts'
+import { applyGameNotePatch, readGameComment, readPlayerRemarkText, readRemarkId, readVibe, type Game, type GameNotePatch } from '../ledger.ts'
 import {
   SHARE_ID_PATTERN,
   newShareId,
@@ -210,9 +210,19 @@ export async function handleClubApiRequest(
   return handleClubRequest(store, body)
 }
 
+function readCommentPatch(value: unknown, readText: typeof readGameComment) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as { id?: unknown; text?: unknown }
+  const id = readRemarkId(record.id)
+  if (!id) return null
+  if (record.text === null) return { id, text: null }
+  const text = readText(record.text)
+  return text ? { id, text, createdAt: new Date().toISOString() } : null
+}
+
 function readNotePatch(value: unknown): GameNotePatch | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const record = value as { vibe?: unknown; comment?: unknown; remark?: unknown }
+  const record = value as { vibe?: unknown; comment?: unknown; gameComment?: unknown; remark?: unknown }
   const patch: GameNotePatch = {}
   let hasField = false
   if (record.vibe !== undefined) {
@@ -234,19 +244,17 @@ function readNotePatch(value: unknown): GameNotePatch | null {
     patch.comment = record.comment
     hasField = true
   }
+  if (record.gameComment !== undefined) {
+    const comment = readCommentPatch(record.gameComment, readGameComment)
+    if (!comment) return null
+    patch.gameComment = comment
+    hasField = true
+  }
   if (record.remark !== undefined) {
-    if (!record.remark || typeof record.remark !== 'object' || Array.isArray(record.remark)) return null
-    const remark = record.remark as { name?: unknown; id?: unknown; text?: unknown }
-    const name = typeof remark.name === 'string' ? remark.name.trim() : ''
-    const id = readRemarkId(remark.id)
-    if (!name || !id) return null
-    if (remark.text === null) {
-      patch.remark = { name, id, text: null }
-    } else {
-      const text = readPlayerRemarkText(remark.text)
-      if (!text) return null
-      patch.remark = { name, id, text }
-    }
+    const remark = readCommentPatch(record.remark, readPlayerRemarkText)
+    const name = (record.remark as { name?: unknown } | null)?.name
+    if (!remark || typeof name !== 'string' || !name.trim()) return null
+    patch.remark = { ...remark, name: name.trim() }
     hasField = true
   }
   return hasField ? patch : null

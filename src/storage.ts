@@ -1,5 +1,5 @@
 import { isAvatarImage } from './avatar.ts'
-import { readGameComment, readPlayerRemarks, readVibe, wholeNumber, type Game, type GamePlayer, type Player, type Session } from './ledger.ts'
+import { readGameComment, readGameComments, readPlayerRemarks, readVibe, wholeNumber, type Game, type GamePlayer, type Player, type Session } from './ledger.ts'
 
 export const STORAGE_KEY = 'felt.session.v1'
 export const CLUB_KEY = 'felt.club.v1'
@@ -138,7 +138,7 @@ function normalizeClub(value: unknown): Game[] {
 
 function normalizeGame(value: unknown): Game | null {
   if (!value || typeof value !== 'object') return null
-  const record = value as { id?: unknown; title?: unknown; playedAt?: unknown; oneBuyIn?: unknown; players?: unknown; comment?: unknown }
+  const record = value as { id?: unknown; title?: unknown; playedAt?: unknown; oneBuyIn?: unknown; players?: unknown; comment?: unknown; comments?: unknown }
   if (typeof record.id !== 'string' || typeof record.playedAt !== 'string') return null
   if (Number.isNaN(Date.parse(record.playedAt))) return null
   const oneBuyIn = positive(record.oneBuyIn)
@@ -150,8 +150,11 @@ function normalizeGame(value: unknown): Game | null {
   if (players.length === 0) return null
   const title = typeof record.title === 'string' ? record.title.trim() : ''
   const comment = readGameComment(record.comment)
-  const game = { id: record.id, title, playedAt: record.playedAt, oneBuyIn, players }
-  return comment ? { ...game, comment } : game
+  const comments = readGameComments(record.comments)
+  const game: Game = { id: record.id, title, playedAt: record.playedAt, oneBuyIn, players }
+  if (comment) game.comment = comment
+  if (comments) game.comments = comments
+  return game
 }
 
 function normalizeGamePlayer(value: unknown): GamePlayer | null {

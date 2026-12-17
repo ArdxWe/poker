@@ -111,10 +111,13 @@ test('updating notes merges only the changed field and does not restore a delete
     op: 'updateNotes',
     token: created.token,
     gameId: initial.id,
-    patch: { remark: { name: 'Alex', id: 'r1', text: '  Too loose.  ' } },
+    patch: { remark: { name: 'Alex', id: 'r1', text: '  Too loose.  ', createdAt: '2000-01-01T00:00:00.000Z' } },
   })
   assert.equal(firstRemark.ok, true)
   if (!firstRemark.ok) return
+  const firstTime = firstRemark.club.games[0]?.players.find((player) => player.name === 'Alex')?.remarks?.[0]?.createdAt
+  assert.ok(firstTime && Number.isFinite(Date.parse(firstTime)))
+  assert.notEqual(firstTime, '2000-01-01T00:00:00.000Z')
   const secondRemark = await handleClubRequest(store, {
     op: 'updateNotes',
     token: created.token,
@@ -124,9 +127,11 @@ test('updating notes merges only the changed field and does not restore a delete
   assert.equal(secondRemark.ok, true)
   if (!secondRemark.ok) return
   const alex = secondRemark.club.games[0]?.players.find((player) => player.name === 'Alex')
+  const secondTime = alex?.remarks?.[1]?.createdAt
+  assert.ok(secondTime && Number.isFinite(Date.parse(secondTime)))
   assert.deepEqual(alex?.remarks, [
-    { id: 'r1', text: 'Too loose.' },
-    { id: 'r2', text: 'Called light' },
+    { id: 'r1', text: 'Too loose.', createdAt: firstTime },
+    { id: 'r2', text: 'Called light', createdAt: secondTime },
   ])
   assert.equal(alex?.vibe, 0)
   assert.equal(secondRemark.club.games[0]?.comment, 'Wild river.')
@@ -140,7 +145,7 @@ test('updating notes merges only the changed field and does not restore a delete
   })
   assert.equal(replayed.ok, true)
   if (!replayed.ok) return
-  assert.equal(replayed.club.games[0]?.players.find((player) => player.name === 'Alex')?.remarks?.length, 2)
+  assert.deepEqual(replayed.club.games[0]?.players.find((player) => player.name === 'Alex')?.remarks, alex?.remarks)
 
   const removed = await handleClubRequest(store, {
     op: 'updateNotes',
@@ -151,7 +156,7 @@ test('updating notes merges only the changed field and does not restore a delete
   assert.equal(removed.ok, true)
   if (!removed.ok) return
   assert.deepEqual(removed.club.games[0]?.players.find((player) => player.name === 'Alex')?.remarks, [
-    { id: 'r2', text: 'Called light' },
+    { id: 'r2', text: 'Called light', createdAt: secondTime },
   ])
 
   const rejected = await handleClubRequest(store, {
@@ -212,6 +217,42 @@ test('overlapping note updates keep both scores', async () => {
   if (!refreshed.ok) return
   assert.equal(refreshed.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 5)
   assert.equal(refreshed.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
+})
+
+test('game comments append concurrently, survive retries, and can be removed individually', async () => {
+  const store = createMemoryClubStore()
+  const created = await handleClubRequest(store, {
+    op: 'create', name: 'Table', readPassword: 'table1', games: [{ ...sample, comment: 'Original note' }],
+  })
+  assert.ok(created.ok)
+  const { token } = created
+  const write = (id: string, text: string | null) => handleClubRequest(store, {
+    op: 'updateNotes', token, gameId: sample.id, patch: { gameComment: { id, text } },
+  })
+  const results = await Promise.all([write('a', '  First\nline  '), write('b', 'Second')])
+  assert.ok(results.every((result) => result.ok))
+  assert.equal((await write('empty', '   ')).ok, false)
+  const refreshed = await handleClubRequest(store, { op: 'refresh', token })
+  assert.ok(refreshed.ok)
+  const saved = refreshed.club.games[0]
+  assert.equal(saved.comment, 'Original note')
+  assert.deepEqual(saved.comments?.map((entry) => entry.text).sort(), ['First\nline', 'Second'])
+  assert.ok(saved.comments?.every((entry) => entry.createdAt && Number.isFinite(Date.parse(entry.createdAt))))
+  const retry = await write('a', 'Duplicate')
+  assert.ok(retry.ok)
+  assert.deepEqual(retry.club.games[0], saved)
+
+  const share = await handleClubApiRequest(store, { op: 'shareGame', token, gameId: saved.id })
+  assert.ok(share.ok && 'shareId' in share)
+  const removed = await write('a', null)
+  assert.ok(removed.ok)
+  assert.deepEqual(removed.club.games[0].comments, saved.comments.filter((entry) => entry.id === 'b'))
+  const last = await write('b', null)
+  assert.ok(last.ok)
+  assert.deepEqual(last.club.games[0], { ...sample, comment: 'Original note' })
+  const snapshot = await handleClubApiRequest(store, { op: 'readGameShare', shareId: share.shareId })
+  assert.ok(snapshot.ok && 'game' in snapshot)
+  assert.deepEqual(snapshot.game, saved)
 })
 
 test('overlapping comments on one player both stay', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { avatarInitials, avatarKey, avatarsFor, isAvatarImage, readAvatarFile } from './avatar'
 import {
   applyGameNotePatch,
@@ -20,6 +20,7 @@ import {
   VIBE_MAX,
   VIBE_MIN,
   wholeNumber,
+  type CommentEntry,
   type Game,
   type GameNotePatch,
   type GamePlayer,
@@ -263,8 +264,30 @@ function RemarkComposer({
   )
 }
 
-function PlayerRemarks({
+function CommentRow({ entry, removeLabel, onRemove }: {
+  entry: Pick<CommentEntry, 'text' | 'createdAt'>
+  removeLabel: string
+  onRemove?: () => void
+}) {
+  return (
+    <div className="comment-row">
+      <p>{entry.text}</p>
+      {entry.createdAt && (
+        <time dateTime={entry.createdAt} title={new Date(entry.createdAt).toLocaleString()}>
+          {formatPlayedAt(entry.createdAt)}
+        </time>
+      )}
+      {onRemove && (
+        <button type="button" aria-label={removeLabel} onClick={onRemove}>×</button>
+      )}
+    </div>
+  )
+}
+
+function HandRow({
   player,
+  avatar,
+  score,
   readOnly,
   error,
   onAdd,
@@ -273,6 +296,8 @@ function PlayerRemarks({
   committers,
 }: {
   player: GamePlayer
+  avatar?: string
+  score: ReactNode
   readOnly: boolean
   error?: GameNoteError
   onAdd: (text: string, id?: string) => void
@@ -280,34 +305,67 @@ function PlayerRemarks({
   onRestore: () => void
   committers: RefObject<Set<() => void>>
 }) {
+  const [expanded, setExpanded] = useState(false)
+  const panelId = useId()
   const remarks = player.remarks ?? []
-  if (readOnly && remarks.length === 0) return null
+  const canExpand = !readOnly || remarks.length > 0
+  const tone = player.net > 0 ? 'up' : player.net < 0 ? 'down' : 'even'
   const key = player.name.trim().toLocaleLowerCase()
   const ownError = error?.remarks?.[key]
   const restore = ownError?.id && ownError.text ? { id: ownError.id, text: ownError.text } : undefined
+  const label = (
+    <>
+      <PlayerAvatar name={player.name} src={avatar} />
+      <span className="player-label-text">{player.name}</span>
+    </>
+  )
   return (
-    <div className="player-remarks">
-      {remarks.map((remark) => (
-        <div className="player-remark" key={remark.id}>
-          <p>{remark.text}</p>
-          {readOnly ? null : (
-            <button type="button" aria-label={`Remove comment on ${player.name}`} onClick={() => onRemove(remark.id)}>
-              ×
-            </button>
+    <li>
+      <div className="hand-line">
+        {canExpand ? (
+          <button
+            type="button"
+            className="hand-name"
+            title={`${player.name} · ${expanded ? 'Hide comments' : remarks.length ? 'View comments' : 'Add a comment'}`}
+            data-has-remarks={remarks.length > 0 || undefined}
+            aria-label={`${player.name}, ${remarks.length} ${remarks.length === 1 ? 'comment' : 'comments'}`}
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            {label}
+          </button>
+        ) : (
+          <span className="hand-name" title={player.name}>{label}</span>
+        )}
+        <span className="hand-qty">{player.buyIns}</span>
+        <span className="hand-qty">{formatAmount(player.left)}</span>
+        <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
+        {score}
+      </div>
+      {canExpand && (
+        <div id={panelId} className="player-remarks" hidden={!expanded}>
+          {remarks.map((remark) => (
+            <CommentRow
+              key={remark.id}
+              entry={remark}
+              removeLabel={`Remove comment on ${player.name}`}
+              onRemove={readOnly ? undefined : () => onRemove(remark.id)}
+            />
+          ))}
+          {readOnly || remarks.length >= PLAYER_REMARK_CAP ? null : (
+            <RemarkComposer
+              name={player.name}
+              restore={restore}
+              onRestore={onRestore}
+              onAdd={onAdd}
+              committers={committers}
+            />
           )}
         </div>
-      ))}
-      {readOnly || remarks.length >= PLAYER_REMARK_CAP ? null : (
-        <RemarkComposer
-          name={player.name}
-          restore={restore}
-          onRestore={onRestore}
-          onAdd={onAdd}
-          committers={committers}
-        />
       )}
       {ownError?.message ? <p className="share-note" role="alert">{ownError.message}</p> : null}
-    </div>
+    </li>
   )
 }
 
@@ -512,8 +570,7 @@ export function App() {
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
   const [savedGameId, setSavedGameId] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
-  const [commentFor, setCommentFor] = useState<string | null>(null)
-  const [commentDraft, setCommentDraft] = useState('')
+  const [commentDraft, setCommentDraft] = useState<{ gameId: string; id: string; text: string } | null>(null)
   const [noteErrors, setNoteErrors] = useState<Record<string, GameNoteError>>({})
   const [noteTick, setNoteTick] = useState(0)
   const pageHeading = useRef<HTMLHeadingElement>(null)
@@ -530,8 +587,6 @@ export function App() {
   const failedAvatarSaves = useRef(new Map<string, string>())
   const openGameIdRef = useRef<string | null>(null)
   const openSharedGameIdRef = useRef<string | null>(null)
-  const commentForRef = useRef<string | null>(null)
-  const commentDraftRef = useRef('')
   const vibeCommitters = useRef(new Set<() => void>())
   const remarkCommitters = useRef(new Set<() => void>())
   const pendingNoteOps = useRef<PendingNoteOp[]>([])
@@ -543,16 +598,9 @@ export function App() {
   const appliedOwnedHistory = useRef(false)
   const appliedSharedHistory = useRef(false)
   openedRef.current = opened
-  commentForRef.current = commentFor
-  commentDraftRef.current = commentDraft
 
   useEffect(() => {
-    if (commentForRef.current && commentForRef.current !== openGameId) {
-      commentForRef.current = null
-      commentDraftRef.current = ''
-      setCommentFor(null)
-      setCommentDraft('')
-    }
+    setCommentDraft((draft) => draft?.gameId === openGameId ? draft : null)
     const current = noteErrorRef.current
     const keys = Object.keys(current)
     const next = !openGameId
@@ -743,10 +791,7 @@ export function App() {
       setEditingPlayerId(null)
       setSavedGameId(null)
       setWriteError('')
-      commentForRef.current = null
-      commentDraftRef.current = ''
-      setCommentFor(null)
-      setCommentDraft('')
+      setCommentDraft(null)
       noteErrorRef.current = {}
       setNoteErrors({})
       pendingNoteOps.current = []
@@ -1032,12 +1077,7 @@ export function App() {
     cancelledNoteGames.current.add(id)
     pendingNoteOps.current = pendingNoteOps.current.filter((op) => !(op.clubId === clubId && op.gameId === id))
     setNoteTick((tick) => tick + 1)
-    if (commentForRef.current === id) {
-      commentForRef.current = null
-      commentDraftRef.current = ''
-      setCommentFor(null)
-      setCommentDraft('')
-    }
+    setCommentDraft((draft) => draft?.gameId === id ? null : draft)
     if (noteErrorRef.current[id]) {
       const next = { ...noteErrorRef.current }
       delete next[id]
@@ -1169,11 +1209,11 @@ export function App() {
     setNoteErrors(noteErrorRef.current)
   }
 
-  function queueGameNote(gameId: string, patch: GameNotePatch, options?: { commentRaw?: string }) {
+  function queueGameNote(gameId: string, patch: GameNotePatch) {
     const club = opened
     if (!club) return
     const clubId = club.id
-    const kind: NoteKind = patch.remark ? 'remark' : 'comment' in patch ? 'comment' : 'vibe'
+    const kind: NoteKind = patch.remark ? 'remark' : patch.gameComment || 'comment' in patch ? 'comment' : 'vibe'
     const op: PendingNoteOp = { id: ++noteOpSeq.current, clubId, gameId, patch }
     pendingNoteOps.current = [...pendingNoteOps.current, op]
     setNoteTick((tick) => tick + 1)
@@ -1203,11 +1243,8 @@ export function App() {
         }
         if (patch.remark) setRemarkError(gameId, patch.remark.name, '')
         else if (kind === 'vibe' || kind === 'comment') setGameNoteError(gameId, kind, '')
-        if (kind === 'comment' && commentForRef.current === gameId && commentDraftRef.current === options?.commentRaw) {
-          commentForRef.current = null
-          commentDraftRef.current = ''
-          setCommentFor(null)
-          setCommentDraft('')
+        if (patch.gameComment?.text) {
+          setCommentDraft((draft) => draft?.id === patch.gameComment?.id ? null : draft)
         }
         if (saved.stale) {
           setOpened((current) => {
@@ -1258,7 +1295,9 @@ export function App() {
     const cleaned = readPlayerRemarkText(text)
     if (!target || !cleaned || (target.remarks?.length ?? 0) >= PLAYER_REMARK_CAP) return
     const remarkId = readRemarkId(id) ?? newId()
-    queueGameNote(current.id, { remark: { name: target.name, id: remarkId, text: cleaned } })
+    queueGameNote(current.id, {
+      remark: { name: target.name, id: remarkId, text: cleaned, createdAt: new Date().toISOString() },
+    })
   }
 
   function removePlayerRemark(name: string, id: string) {
@@ -1270,30 +1309,12 @@ export function App() {
     queueGameNote(current.id, { remark: { name: target.name, id, text: null } })
   }
 
-  function commentValue(game: Game): string {
-    return commentFor === game.id ? commentDraft : game.comment ?? ''
-  }
-
   function commitComment() {
-    const current = editableGame()
-    if (!current || commentForRef.current !== current.id) return
-    const raw = commentDraftRef.current
-    const nextComment = readGameComment(raw) ?? null
-    const currentComment = current.comment ?? null
-    if (nextComment === currentComment) {
-      const hasPendingComment = pendingNoteOps.current.some(
-        (op) => op.clubId === activeClubId.current && op.gameId === current.id && 'comment' in op.patch,
-      )
-      if (!hasPendingComment) {
-        setGameNoteError(current.id, 'comment', '')
-        commentForRef.current = null
-        commentDraftRef.current = ''
-        setCommentFor(null)
-        setCommentDraft('')
-      }
-      return
-    }
-    queueGameNote(current.id, { comment: nextComment }, { commentRaw: raw })
+    if (!commentDraft || openGame?.id !== commentDraft.gameId) return
+    const { gameId, id } = commentDraft
+    const text = readGameComment(commentDraft.text)
+    if (!text || pendingNoteOps.current.some((op) => op.patch.gameComment?.id === id)) return
+    queueGameNote(gameId, { gameComment: { id, text, createdAt: new Date().toISOString() } })
   }
 
   async function submitClubDoor(event: FormEvent) {
@@ -1616,6 +1637,8 @@ export function App() {
   const liveGame = displayedGame && !isSharedView && noteTick >= 0
     ? withPendingNotes(displayedGame)
     : displayedGame
+  const activeComment = commentDraft?.gameId === displayedGame?.id ? commentDraft : null
+  const posting = Boolean(activeComment && pendingNoteOps.current.some((op) => op.patch.gameComment?.id === activeComment.id))
   const displayedNoteError = displayedGame && !isSharedView
     ? noteErrors[displayedGame.id]?.comment ?? noteErrors[displayedGame.id]?.vibe ?? ''
     : ''
@@ -1765,41 +1788,29 @@ export function App() {
             <span>Aggro</span>
           </div>
           <ul className="hand">
-            {playersByNet((liveGame ?? displayedGame).players).map((player) => {
-              const tone = player.net > 0 ? 'up' : player.net < 0 ? 'down' : 'even'
-              return (
-                <li key={player.name.toLocaleLowerCase()}>
-                  <div className="hand-line">
-                    <span className="hand-name" title={player.name}>
-                      <PlayerAvatar name={player.name} src={photoFor(player.name)} />
-                      <span className="player-label-text">{player.name}</span>
-                    </span>
-                    <span className="hand-qty">{player.buyIns}</span>
-                    <span className="hand-qty">{formatAmount(player.left)}</span>
-                    <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
-                    {isSharedView ? (
-                      <span className={player.vibe === undefined ? 'vibe-score is-empty' : 'vibe-score'}>{player.vibe ?? '—'}</span>
-                    ) : (
-                      <VibeField
-                        name={player.name}
-                        score={player.vibe}
-                        onScore={(score) => setPlayerVibe(player.name, score)}
-                        committers={vibeCommitters}
-                      />
-                    )}
-                  </div>
-                  <PlayerRemarks
-                    player={player}
-                    readOnly={isSharedView}
-                    error={noteErrors[(liveGame ?? displayedGame).id]}
-                    onAdd={(text, id) => addPlayerRemark(player.name, text, id)}
-                    onRemove={(id) => removePlayerRemark(player.name, id)}
-                    onRestore={() => clearRemarkRestore((liveGame ?? displayedGame).id, player.name)}
-                    committers={remarkCommitters}
+            {playersByNet((liveGame ?? displayedGame).players).map((player) => (
+              <HandRow
+                key={player.name.toLocaleLowerCase()}
+                player={player}
+                avatar={photoFor(player.name)}
+                readOnly={isSharedView}
+                score={isSharedView ? (
+                  <span className={player.vibe === undefined ? 'vibe-score is-empty' : 'vibe-score'}>{player.vibe ?? '—'}</span>
+                ) : (
+                  <VibeField
+                    name={player.name}
+                    score={player.vibe}
+                    onScore={(score) => setPlayerVibe(player.name, score)}
+                    committers={vibeCommitters}
                   />
-                </li>
-              )
-            })}
+                )}
+                error={noteErrors[(liveGame ?? displayedGame).id]}
+                onAdd={(text, id) => addPlayerRemark(player.name, text, id)}
+                onRemove={(id) => removePlayerRemark(player.name, id)}
+                onRestore={() => clearRemarkRestore((liveGame ?? displayedGame).id, player.name)}
+                committers={remarkCommitters}
+              />
+            ))}
           </ul>
           <p className="hand-total">
             <span>Total</span>
@@ -1813,38 +1824,54 @@ export function App() {
               <time dateTime={displayedGame.playedAt}>{formatPlayedAt(displayedGame.playedAt)}</time>
             </p>
           ) : null}
-          {isSharedView ? (
-            displayedGame.comment ? <p className="game-comment">{displayedGame.comment}</p> : null
-          ) : (
-            <form
-              className="game-comment"
-              onSubmit={(event) => {
-                event.preventDefault()
-                commitComment()
-              }}
-            >
-              <label>
-                <span>Comment</span>
-                <textarea
-                  rows={3}
-                  maxLength={GAME_COMMENT_LIMIT}
-                  placeholder="A note about this game"
-                  value={commentValue(liveGame ?? displayedGame)}
-                  onChange={(event) => {
-                    const id = (liveGame ?? displayedGame).id
-                    const value = event.target.value
-                    commentForRef.current = id
-                    commentDraftRef.current = value
-                    setCommentFor(id)
-                    setCommentDraft(value)
-                  }}
-                  onBlur={commitComment}
+          {liveGame && (!isSharedView || liveGame.comment || liveGame.comments?.length) ? (
+            <section className="game-comments" aria-label="Game comments">
+              <h2>Comments</h2>
+              {liveGame.comment && (
+                <CommentRow
+                  entry={{ text: liveGame.comment }}
+                  removeLabel="Remove original game comment"
+                  onRemove={isSharedView ? undefined : () => queueGameNote(liveGame.id, { comment: null })}
                 />
-              </label>
-              {displayedNoteError ? <p className="share-note" role="alert">{displayedNoteError}</p> : null}
-              <button type="submit" className="nav-link">Save</button>
-            </form>
-          )}
+              )}
+              {liveGame.comments?.map((entry) => (
+                <CommentRow
+                  key={entry.id}
+                  entry={entry}
+                  removeLabel="Remove game comment"
+                  onRemove={isSharedView ? undefined : () => queueGameNote(liveGame.id, {
+                    gameComment: { id: entry.id, text: null },
+                  })}
+                />
+              ))}
+              {!isSharedView && (
+                <form onSubmit={(event) => {
+                  event.preventDefault()
+                  commitComment()
+                }}>
+                  <textarea
+                    aria-label="Add a game comment"
+                    rows={2}
+                    maxLength={GAME_COMMENT_LIMIT}
+                    placeholder="Add a comment about this game"
+                    readOnly={posting}
+                    value={posting ? '' : activeComment?.text ?? ''}
+                    onChange={(event) => {
+                      const text = event.target.value
+                      const id = activeComment && !noteErrors[liveGame.id]?.comment ? activeComment.id : newId()
+                      setCommentDraft({ gameId: liveGame.id, id, text })
+                      setGameNoteError(liveGame.id, 'comment', '')
+                    }}
+                    onBlur={commitComment}
+                  />
+                  {displayedNoteError ? <p className="share-note" role="alert">{displayedNoteError}</p> : null}
+                  <button type="submit" className="nav-link" disabled={posting || !activeComment?.text.trim()}>
+                    {posting ? 'Posting…' : 'Add comment'}
+                  </button>
+                </form>
+              )}
+            </section>
+          ) : null}
         </section>
       ) : sharedView && sharedView.status !== 'ready' ? (
         <section className="panel status-panel" aria-live="polite">
