@@ -37,7 +37,7 @@ test('a share keeps each vibe and the game comment', () => {
   const noted = {
     ...sample,
     comment: 'Slow and loud.',
-    players: sample.players.map((player, index) => (index === 0 ? { ...player, vibe: 4 as const } : player)),
+    players: sample.players.map((player, index) => (index === 0 ? { ...player, vibe: 0 } : player)),
   }
   assert.deepEqual(decodeGameShare(encodeGameShare(noted)), noted)
   const messy = decodeGameShare(encodeGameShare({

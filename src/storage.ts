@@ -163,7 +163,7 @@ function normalizeGamePlayer(value: unknown): GamePlayer | null {
   const net = signed(record.net)
   if (!name || buyIns === null || left === null || net === null) return null
   const vibe = readVibe(record.vibe)
-  return vibe ? { name, buyIns, left, net, vibe } : { name, buyIns, left, net }
+  return vibe !== undefined ? { name, buyIns, left, net, vibe } : { name, buyIns, left, net }
 }
 
 function signed(value: unknown): number | null {

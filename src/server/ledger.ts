@@ -224,7 +224,7 @@ function readNotePatch(value: unknown): GameNotePatch | null {
       patch.vibe = { name, score: null }
     } else {
       const score = readVibe(vibe.score)
-      if (!score) return null
+      if (score === undefined) return null
       patch.vibe = { name, score }
     }
     hasField = true

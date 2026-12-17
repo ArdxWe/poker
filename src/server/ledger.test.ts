@@ -84,6 +84,17 @@ test('updating notes merges only the changed field and does not restore a delete
   assert.equal(samVibe.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 5)
   assert.equal(samVibe.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
 
+  const zeroVibe = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { vibe: { name: 'Alex', score: 0 } },
+  })
+  assert.equal(zeroVibe.ok, true)
+  if (!zeroVibe.ok) return
+  assert.equal(zeroVibe.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 0)
+  assert.equal(zeroVibe.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
+
   const withComment = await handleClubRequest(store, {
     op: 'updateNotes',
     token: created.token,
@@ -93,7 +104,7 @@ test('updating notes merges only the changed field and does not restore a delete
   assert.equal(withComment.ok, true)
   if (!withComment.ok) return
   assert.equal(withComment.club.games[0]?.comment, 'Wild river.')
-  assert.equal(withComment.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 5)
+  assert.equal(withComment.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 0)
   assert.equal(withComment.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
 
   const deleted = await handleClubRequest(store, { op: 'delete', token: created.token, gameId: initial.id })

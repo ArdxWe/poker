@@ -138,7 +138,7 @@ function VibeField({
     <input
       className="vibe-score"
       inputMode="numeric"
-      aria-label={`Vibe for ${name}`}
+      aria-label={`Aggro for ${name}`}
       placeholder="—"
       size={3}
       maxLength={3}
@@ -1502,7 +1502,7 @@ export function App() {
             </span>
             <span>Left</span>
             <span>Net</span>
-            <span>Vibe</span>
+            <span>Aggro</span>
           </div>
           <ul className="hand">
             {playersByNet((liveGame ?? displayedGame).players).map((player) => {

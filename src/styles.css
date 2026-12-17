@@ -123,7 +123,7 @@ button:disabled {
   .hand-head,
   .hand-total,
   .hand-line {
-    grid-template-columns: minmax(7rem, 1fr) 5.25rem 5.75rem 6.5rem 3.5rem;
+    grid-template-columns: minmax(7rem, 1fr) 5.25rem 5.75rem 6.5rem 3.75rem;
     column-gap: 1.25rem;
   }
 
@@ -1952,7 +1952,7 @@ h1 .when-clock {
 .hand-total,
 .hand-line {
   display: grid;
-  grid-template-columns: minmax(5.5rem, 1fr) 4.75rem 5.25rem 5.75rem 3.25rem;
+  grid-template-columns: minmax(5.5rem, 1fr) 4.75rem 5.25rem 5.75rem 3.5rem;
   column-gap: 1rem;
   align-items: baseline;
   width: 100%;
@@ -1973,6 +1973,10 @@ h1 .when-clock {
 
 .hand-head span:first-child {
   text-align: left;
+}
+
+.hand-head span:last-child {
+  white-space: nowrap;
 }
 
 .hand {
@@ -2185,7 +2189,7 @@ input[type='number'] {
   .hand-head,
   .hand-total,
   .hand-line {
-    grid-template-columns: minmax(0, 1fr) 3.15rem 3.25rem 3.7rem 2.4rem;
+    grid-template-columns: minmax(0, 1fr) 3.15rem 3.25rem 3.7rem 2.9rem;
     column-gap: 0.4rem;
   }
 
@@ -2231,7 +2235,7 @@ input[type='number'] {
   .hand-head,
   .hand-total,
   .hand-line {
-    grid-template-columns: minmax(0, 1fr) 2.7rem 3rem 3.45rem 2.2rem;
+    grid-template-columns: minmax(0, 1fr) 2.7rem 3rem 3.45rem 2.7rem;
     column-gap: 0.3rem;
   }
 }
