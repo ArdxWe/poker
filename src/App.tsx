@@ -600,7 +600,13 @@ export function App() {
   openedRef.current = opened
 
   useEffect(() => {
-    setCommentDraft((draft) => draft?.gameId === openGameId ? draft : null)
+    setCommentDraft((draft) => {
+      if (!draft || draft.gameId === openGameId) return draft
+      const saving = pendingNoteOps.current.some(
+        (op) => op.gameId === draft.gameId && op.patch.gameComment?.id === draft.id,
+      )
+      return saving ? draft : null
+    })
     const current = noteErrorRef.current
     const keys = Object.keys(current)
     const next = !openGameId
@@ -1213,6 +1219,15 @@ export function App() {
     setNoteErrors(noteErrorRef.current)
   }
 
+  function restoreFailedComment(gameId: string, id: string, text: string) {
+    setGameNoteError(gameId, 'comment', 'Could not save.')
+    setCommentDraft((draft) => {
+      if (draft?.gameId === gameId && draft.text.trim()) return draft
+      if (draft?.text.trim() && openGameIdRef.current === draft.gameId) return draft
+      return { gameId, id, text }
+    })
+  }
+
   function queueGameNote(gameId: string, patch: GameNotePatch) {
     const club = opened
     if (!club) return
@@ -1231,17 +1246,17 @@ export function App() {
             setGameNoteError(gameId, 'vibe', '')
             setGameNoteError(gameId, 'comment', '')
             clearRemarkErrors(gameId)
-          } else if (openGameIdRef.current === gameId) {
-            if (patch.remark) {
-              setRemarkError(
-                gameId,
-                patch.remark.name,
-                'Could not save.',
-                patch.remark.text ? { text: patch.remark.text, id: patch.remark.id } : undefined,
-              )
-            } else if (kind === 'vibe' || kind === 'comment') {
-              setGameNoteError(gameId, kind, 'Could not save.')
-            }
+          } else if (patch.gameComment?.text) {
+            restoreFailedComment(gameId, patch.gameComment.id, patch.gameComment.text)
+          } else if (patch.remark) {
+            setRemarkError(
+              gameId,
+              patch.remark.name,
+              'Could not save.',
+              patch.remark.text ? { text: patch.remark.text, id: patch.remark.id } : undefined,
+            )
+          } else if (openGameIdRef.current === gameId && (kind === 'vibe' || kind === 'comment')) {
+            setGameNoteError(gameId, kind, 'Could not save.')
           }
           return
         }
@@ -1263,15 +1278,17 @@ export function App() {
         }
         setOffline(false)
       } catch {
-        if (activeClubId.current === clubId && !cancelledNoteGames.current.has(gameId) && openGameIdRef.current === gameId) {
-          if (patch.remark) {
+        if (activeClubId.current === clubId && !cancelledNoteGames.current.has(gameId)) {
+          if (patch.gameComment?.text) {
+            restoreFailedComment(gameId, patch.gameComment.id, patch.gameComment.text)
+          } else if (patch.remark) {
             setRemarkError(
               gameId,
               patch.remark.name,
               'Could not save.',
               patch.remark.text ? { text: patch.remark.text, id: patch.remark.id } : undefined,
             )
-          } else if (kind === 'vibe' || kind === 'comment') {
+          } else if (openGameIdRef.current === gameId && (kind === 'vibe' || kind === 'comment')) {
             setGameNoteError(gameId, kind, 'Could not save.')
           }
         }
