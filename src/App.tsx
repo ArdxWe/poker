@@ -564,6 +564,7 @@ export function App() {
   const openSharedGameIdRef = useRef<string | null>(null)
   const removingGameIdRef = useRef<string | null>(null)
   const removeErrorRef = useRef('')
+  const removeSeq = useRef(0)
   const vibeCommitters = useRef(new Set<() => void>())
   const remarkCommitters = useRef(new Set<() => void>())
   const pendingNoteOps = useRef<PendingNoteOp[]>([])
@@ -766,6 +767,7 @@ export function App() {
       setRemoveError('')
       removingGameIdRef.current = null
       setRemovingGameId(null)
+      removeSeq.current += 1
       draftPick.current += 1
       draftPhoto.current = null
       failedAvatarSaves.current.clear()
@@ -1051,10 +1053,12 @@ export function App() {
   function removeGame(id: string) {
     if (!opened || removingGameIdRef.current) return
     const clubId = opened.id
+    const removal = ++removeSeq.current
     removingGameIdRef.current = id
     setRemovingGameId(id)
     removeErrorRef.current = ''
     setRemoveError('')
+    const isCurrentRemoval = () => activeClubId.current === clubId && removeSeq.current === removal
     const failRemoval = () => {
       setConfirmingGameId(id)
       setHistoryOpen(true)
@@ -1063,10 +1067,10 @@ export function App() {
     }
     // Serialize deletion with note writes. A failed delete must leave retryable edits intact.
     noteQueue.current = noteQueue.current.then(async () => {
-      if (activeClubId.current !== clubId) return
+      if (!isCurrentRemoval()) return
       try {
         const removed = await clubClient.deleteGame(opened, id, '')
-        if (activeClubId.current !== clubId) return
+        if (!isCurrentRemoval()) return
         if (!removed.ok) {
           failRemoval()
           return
@@ -1078,9 +1082,9 @@ export function App() {
         setConfirmingGameId((current) => current === id ? null : current)
         setOpenGameId((current) => current === id ? null : current)
       } catch {
-        if (activeClubId.current === clubId) failRemoval()
+        if (isCurrentRemoval()) failRemoval()
       } finally {
-        if (activeClubId.current === clubId) {
+        if (isCurrentRemoval()) {
           removingGameIdRef.current = null
           setRemovingGameId(null)
         }
