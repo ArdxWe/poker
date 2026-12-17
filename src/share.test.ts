@@ -33,6 +33,22 @@ test('a game round-trips through a share token', () => {
   assert.deepEqual(decodeGameShare(token), sample)
 })
 
+test('a share keeps each vibe and the game comment', () => {
+  const noted = {
+    ...sample,
+    comment: 'Slow and loud.',
+    players: sample.players.map((player, index) => (index === 0 ? { ...player, vibe: 4 as const } : player)),
+  }
+  assert.deepEqual(decodeGameShare(encodeGameShare(noted)), noted)
+  const messy = decodeGameShare(encodeGameShare({
+    ...noted,
+    comment: '   ',
+    players: noted.players.map((player) => ({ ...player, vibe: 9 as unknown as 4 })),
+  }))
+  assert.equal(messy?.comment, undefined)
+  assert.equal(messy?.players[0]?.vibe, undefined)
+})
+
 test('a share url puts the token in the hash', () => {
   const url = buildShareUrl(sample, 'https://example.com', '/')
   assert.match(url, /^https:\/\/example\.com\/#g=/)

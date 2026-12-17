@@ -16,6 +16,40 @@ const sample: Game = {
   players: [{ name: 'Alex', buyIns: 1, left: 400, net: 200 }],
 }
 
+test('a saved game keeps each player vibe and the game comment', async () => {
+  const store = createMemoryClubStore()
+  const created = await handleClubRequest(store, { op: 'create', name: 'Notes', readPassword: 'notes1' })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+  const saved = await handleClubRequest(store, {
+    op: 'save',
+    token: created.token,
+    game: {
+      ...sample,
+      comment: '  Slow and loud.  ',
+      players: [
+        { ...sample.players[0], vibe: 5 },
+        { name: 'Sam', buyIns: 1, left: 0, net: -200, vibe: 9 },
+      ],
+    },
+  })
+  assert.equal(saved.ok, true)
+  if (!saved.ok) return
+  const game = saved.club.games[0]
+  assert.equal(game?.comment, 'Slow and loud.')
+  assert.equal(game?.players.find((player) => player.name === 'Alex')?.vibe, 5)
+  assert.equal(game?.players.find((player) => player.name === 'Sam')?.vibe, undefined)
+  const cleared = await handleClubRequest(store, {
+    op: 'save',
+    token: created.token,
+    game: { ...game, comment: '   ', players: game?.players.map((player) => ({ ...player, vibe: undefined })) },
+  })
+  assert.equal(cleared.ok, true)
+  if (!cleared.ok) return
+  assert.equal(cleared.club.games[0]?.comment, undefined)
+  assert.equal(cleared.club.games[0]?.players.every((player) => player.vibe === undefined), true)
+})
+
 test('a club and its games stay on the server', async () => {
   const store = createMemoryClubStore()
   const created = await handleClubRequest(store, {

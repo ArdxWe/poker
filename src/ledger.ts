@@ -65,11 +65,40 @@ export function chipsLeft(raw: string): number | null {
   return wholeNumber(Number(raw))
 }
 
+export const VIBES = [
+  { score: 1, name: 'Flat' },
+  { score: 2, name: 'Quiet' },
+  { score: 3, name: 'Steady' },
+  { score: 4, name: 'Sharp' },
+  { score: 5, name: 'Electric' },
+] as const
+
+export type VibeScore = (typeof VIBES)[number]['score']
+
+export function readVibe(value: unknown): VibeScore | undefined {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return undefined
+  return VIBES.find((item) => item.score === value)?.score
+}
+
+export function vibeName(score: VibeScore): string {
+  return VIBES.find((item) => item.score === score)?.name ?? ''
+}
+
+export const GAME_COMMENT_LIMIT = 400
+
+export function readGameComment(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const comment = value.trim().slice(0, GAME_COMMENT_LIMIT).trim()
+  return comment ? comment : undefined
+}
+
 export type GamePlayer = {
   name: string
   buyIns: number
   left: number
   net: number
+  /** Temperament for this game, from flat to electric. Omitted until someone scores it. */
+  vibe?: VibeScore
 }
 
 export type Game = {
@@ -78,6 +107,8 @@ export type Game = {
   playedAt: string
   oneBuyIn: number
   players: GamePlayer[]
+  /** A note about the whole game. Omitted when blank. */
+  comment?: string
 }
 
 export type Standing = {

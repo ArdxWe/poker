@@ -122,7 +122,7 @@ button:disabled {
 
   .hand-head,
   .hand-total,
-  .hand li {
+  .hand-line {
     grid-template-columns: minmax(7rem, 1fr) 5.25rem 5.75rem 6.5rem;
     column-gap: 1.25rem;
   }
@@ -1949,7 +1949,7 @@ h1 .when-clock {
 
 .hand-head,
 .hand-total,
-.hand li {
+.hand-line {
   display: grid;
   grid-template-columns: minmax(5.5rem, 1fr) 4.75rem 5.25rem 5.75rem;
   column-gap: 1rem;
@@ -1957,7 +1957,7 @@ h1 .when-clock {
   width: 100%;
 }
 
-.hand li {
+.hand-line {
   align-items: center;
 }
 
@@ -1997,6 +1997,97 @@ h1 .when-clock {
   font-size: 1.05rem;
   font-weight: 500;
   line-height: 1.3;
+}
+
+.vibe {
+  display: flex;
+  gap: 0.35rem;
+  width: 100%;
+  margin-top: 0.55rem;
+}
+
+.vibe-score {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05rem;
+  padding: 0.28rem 0.15rem 0.32rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  line-height: 1.15;
+  cursor: pointer;
+}
+
+.vibe-score.on {
+  border-color: var(--felt);
+  background: var(--felt-soft);
+  color: var(--felt-deep);
+}
+
+.vibe-num {
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.vibe-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.62rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.vibe-read,
+.game-comment {
+  margin: 0.85rem 0 0;
+  color: var(--ink);
+}
+
+.vibe-read {
+  margin-top: 0.35rem;
+  color: var(--felt-deep);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+form.game-comment {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+}
+
+.game-comment span {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.game-comment textarea {
+  width: 100%;
+  min-height: 5.5rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+p.game-comment {
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+
+form.game-comment .nav-link {
+  align-self: flex-end;
 }
 
 .hand-qty,
@@ -2114,7 +2205,7 @@ input[type='number'] {
 @media (max-width: 36rem) {
   .hand-head,
   .hand-total,
-  .hand li {
+  .hand-line {
     grid-template-columns: minmax(0, 1fr) 4.1rem 3.65rem 4rem;
     column-gap: 0.45rem;
   }
@@ -2149,7 +2240,7 @@ input[type='number'] {
 
   .hand-head,
   .hand-total,
-  .hand li {
+  .hand-line {
     grid-template-columns: minmax(0, 1fr) 3.5rem 3.25rem 3.75rem;
   }
 }

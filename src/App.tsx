@@ -4,15 +4,20 @@ import {
   chipsLeft,
   formatAmount,
   formatSigned,
+  GAME_COMMENT_LIMIT,
   newId,
   playerNet,
   playersByNet,
+  readGameComment,
   recordGame,
   standings,
   summarize,
+  VIBES,
+  vibeName,
   wholeNumber,
   type Game,
   type Session,
+  type VibeScore,
 } from './ledger'
 import {
   buildClubShareUrl,
@@ -69,6 +74,16 @@ function formatPlayedAt(playedAt: string) {
   const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   const clock = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   return `${day}, ${clock}`
+}
+
+function withComment(game: Game, raw: string): Game {
+  const comment = readGameComment(raw)
+  if (!comment) {
+    const next = { ...game }
+    delete next.comment
+    return next
+  }
+  return { ...game, comment }
 }
 
 function PlayerAvatar({ name, src }: { name: string; src?: string }) {
@@ -272,6 +287,10 @@ export function App() {
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
   const [savedGameId, setSavedGameId] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [commentFor, setCommentFor] = useState<string | null>(null)
+  const [commentDraft, setCommentDraft] = useState('')
+  const [noteError, setNoteError] = useState('')
+  const [noteTick, setNoteTick] = useState(0)
   const pageHeading = useRef<HTMLHeadingElement>(null)
   const previousScreen = useRef<string | null>(null)
   const clubScroll = useRef(0)
@@ -285,6 +304,9 @@ export function App() {
   const failedAvatarSaves = useRef(new Map<string, string>())
   const openGameIdRef = useRef<string | null>(null)
   const openSharedGameIdRef = useRef<string | null>(null)
+  const pendingNotes = useRef<Game | null>(null)
+  const noteDepth = useRef(0)
+  const noteQueue = useRef(Promise.resolve())
   const leavingShare = useRef(false)
   const appliedOwnedHistory = useRef(false)
   const appliedSharedHistory = useRef(false)
@@ -759,6 +781,66 @@ export function App() {
     if (openGameId === id) setOpenGameId(null)
   }
 
+  function editableGame(): Game | null {
+    return pendingNotes.current ?? openGame
+  }
+
+  function queueGameNotes(next: Game) {
+    const club = opened
+    if (!club) return
+    pendingNotes.current = next
+    setNoteTick((tick) => tick + 1)
+    noteDepth.current += 1
+    const clubId = club.id
+    noteQueue.current = noteQueue.current.then(async () => {
+      try {
+        if (activeClubId.current !== clubId) return
+        const saved = await clubClient.saveGame(club, next, '')
+        if (activeClubId.current !== clubId) return
+        if (!saved.ok) {
+          setNoteError('Could not save.')
+          return
+        }
+        setNoteError('')
+        setOpened(saved.club)
+        setOffline(false)
+      } catch {
+        if (activeClubId.current === clubId) setNoteError('Could not save.')
+      } finally {
+        noteDepth.current -= 1
+        if (noteDepth.current === 0) pendingNotes.current = null
+      }
+    })
+  }
+
+  function setPlayerVibe(name: string, score: VibeScore) {
+    const current = editableGame()
+    if (!current) return
+    const key = name.trim().toLocaleLowerCase()
+    const players = current.players.map((player) => {
+      if (player.name.trim().toLocaleLowerCase() !== key) return player
+      if (player.vibe === score) {
+        const cleared = { ...player }
+        delete cleared.vibe
+        return cleared
+      }
+      return { ...player, vibe: score }
+    })
+    queueGameNotes({ ...current, players })
+  }
+
+  function commentValue(game: Game): string {
+    return commentFor === game.id ? commentDraft : game.comment ?? ''
+  }
+
+  function commitComment() {
+    const current = editableGame()
+    if (!current || commentFor !== current.id) return
+    const next = withComment(current, commentDraft)
+    if ((next.comment ?? '') === (current.comment ?? '') && !noteError) return
+    queueGameNotes(next)
+  }
+
   async function submitClubDoor(event: FormEvent) {
     event.preventDefault()
     if (submittingDoor.current) return
@@ -1034,6 +1116,9 @@ export function App() {
   const showingDoor = !isSharedView && !showingPassword && askingPassword
   const viewingGame = !isSharedView && !showingPassword && !showingDoor && page === 'club'
   const displayedGame = sharedGame ?? sharedClubGame ?? (viewingGame ? openGame : null)
+  const liveGame = displayedGame && noteTick >= 0 && pendingNotes.current?.id === displayedGame.id
+    ? pendingNotes.current
+    : displayedGame
   const gameBuyIns = displayedGame?.players.reduce((total, player) => total + player.buyIns, 0) ?? 0
   const gameTotal = displayedGame?.players.reduce((total, player) => total + player.net, 0) ?? 0
   const gameTotalTone = gameTotal > 0 ? 'up' : gameTotal < 0 ? 'down' : 'even'
@@ -1179,17 +1264,37 @@ export function App() {
             <span>Net</span>
           </div>
           <ul className="hand">
-            {playersByNet(displayedGame.players).map((player) => {
+            {playersByNet((liveGame ?? displayedGame).players).map((player) => {
               const tone = player.net > 0 ? 'up' : player.net < 0 ? 'down' : 'even'
               return (
                 <li key={player.name.toLocaleLowerCase()}>
-                  <span className="hand-name" title={player.name}>
-                    <PlayerAvatar name={player.name} src={photoFor(player.name)} />
-                    <span className="player-label-text">{player.name}</span>
-                  </span>
-                  <span className="hand-qty">{player.buyIns}</span>
-                  <span className="hand-qty">{formatAmount(player.left)}</span>
-                  <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
+                  <div className="hand-line">
+                    <span className="hand-name" title={player.name}>
+                      <PlayerAvatar name={player.name} src={photoFor(player.name)} />
+                      <span className="player-label-text">{player.name}</span>
+                    </span>
+                    <span className="hand-qty">{player.buyIns}</span>
+                    <span className="hand-qty">{formatAmount(player.left)}</span>
+                    <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
+                  </div>
+                  {isSharedView ? (
+                    player.vibe ? <p className="vibe-read">Vibe · {vibeName(player.vibe)}</p> : null
+                  ) : (
+                    <div className="vibe" role="group" aria-label={`Vibe for ${player.name}`}>
+                      {VIBES.map((item) => (
+                        <button
+                          key={item.score}
+                          type="button"
+                          className={player.vibe === item.score ? 'vibe-score on' : 'vibe-score'}
+                          aria-pressed={player.vibe === item.score}
+                          onClick={() => setPlayerVibe(player.name, item.score)}
+                        >
+                          <span className="vibe-num">{item.score}</span>
+                          <span className="vibe-name">{item.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </li>
               )
             })}
@@ -1206,6 +1311,34 @@ export function App() {
               <time dateTime={displayedGame.playedAt}>{formatPlayedAt(displayedGame.playedAt)}</time>
             </p>
           ) : null}
+          {isSharedView ? (
+            displayedGame.comment ? <p className="game-comment">{displayedGame.comment}</p> : null
+          ) : (
+            <form
+              className="game-comment"
+              onSubmit={(event) => {
+                event.preventDefault()
+                commitComment()
+              }}
+            >
+              <label>
+                <span>Comment</span>
+                <textarea
+                  rows={3}
+                  maxLength={GAME_COMMENT_LIMIT}
+                  placeholder="A note about this game"
+                  value={commentValue(liveGame ?? displayedGame)}
+                  onChange={(event) => {
+                    setCommentFor((liveGame ?? displayedGame).id)
+                    setCommentDraft(event.target.value)
+                  }}
+                  onBlur={commitComment}
+                />
+              </label>
+              {noteError ? <p className="share-note" role="alert">{noteError}</p> : null}
+              <button type="submit" className="nav-link">Save</button>
+            </form>
+          )}
         </section>
       ) : sharedView && sharedView.status !== 'ready' ? (
         <section className="panel status-panel" aria-live="polite">

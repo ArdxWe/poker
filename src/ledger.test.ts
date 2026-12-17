@@ -3,12 +3,16 @@ import test from 'node:test'
 import {
   chipsLeft,
   formatSigned,
+  GAME_COMMENT_LIMIT,
   newId,
   playerNet,
   playersByNet,
+  readGameComment,
+  readVibe,
   recordGame,
   standings,
   summarize,
+  vibeName,
   type Player,
   type Session,
 } from './ledger.ts'
@@ -172,4 +176,21 @@ test('signed amounts use a minus glyph', () => {
   assert.equal(formatSigned(-1500), '−1,500')
   assert.equal(formatSigned(40), '+40')
   assert.equal(formatSigned(0), '0')
+})
+
+test('a vibe score is one of five English words', () => {
+  assert.equal(readVibe(1), 1)
+  assert.equal(vibeName(1), 'Flat')
+  assert.equal(readVibe(5), 5)
+  assert.equal(vibeName(5), 'Electric')
+  assert.equal(readVibe(0), undefined)
+  assert.equal(readVibe(1.5), undefined)
+  assert.equal(readVibe('Sharp'), undefined)
+})
+
+test('a game comment is trimmed and kept short', () => {
+  assert.equal(readGameComment('  Slow and loud.  '), 'Slow and loud.')
+  assert.equal(readGameComment('   '), undefined)
+  assert.equal(readGameComment(4), undefined)
+  assert.equal(readGameComment('x'.repeat(GAME_COMMENT_LIMIT + 40))?.length, GAME_COMMENT_LIMIT)
 })
