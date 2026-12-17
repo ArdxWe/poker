@@ -331,13 +331,17 @@ export function App() {
       setCommentFor(null)
       setCommentDraft('')
     }
-    setNoteErrors((current) => {
-      if (!openGameId) return Object.keys(current).length > 0 ? {} : current
-      const kept = current[openGameId]
-      const keys = Object.keys(current)
-      if (keys.length === 0 || (keys.length === 1 && keys[0] === openGameId)) return current
-      return kept ? { [openGameId]: kept } : {}
-    })
+    const current = noteErrorRef.current
+    const keys = Object.keys(current)
+    const next = !openGameId
+      ? (keys.length > 0 ? {} : current)
+      : (keys.length === 0 || (keys.length === 1 && keys[0] === openGameId)
+        ? current
+        : (current[openGameId] ? { [openGameId]: current[openGameId] } : {}))
+    if (next !== current) {
+      noteErrorRef.current = next
+      setNoteErrors(next)
+    }
   }, [openGameId])
 
   useEffect(() => {
@@ -521,6 +525,7 @@ export function App() {
       commentDraftRef.current = ''
       setCommentFor(null)
       setCommentDraft('')
+      noteErrorRef.current = {}
       setNoteErrors({})
       pendingNoteOps.current = []
       cancelledNoteGames.current.clear()
@@ -862,29 +867,22 @@ export function App() {
   }
 
   function setGameNoteError(gameId: string, kind: 'vibe' | 'comment', message: string) {
-    setNoteErrors((current) => {
-      const existing = current[gameId]
-      if (!message) {
-        if (!existing || !existing[kind]) {
-          noteErrorRef.current = current
-          return current
-        }
+    const current = noteErrorRef.current
+    const existing = current[gameId]
+    let next = current
+    if (!message) {
+      if (existing?.[kind]) {
         const nextGame = { ...existing }
         delete nextGame[kind]
-        const next = { ...current }
+        next = { ...current }
         if (nextGame.vibe || nextGame.comment) next[gameId] = nextGame
         else delete next[gameId]
-        noteErrorRef.current = next
-        return next
       }
-      if (existing?.[kind] === message) {
-        noteErrorRef.current = current
-        return current
-      }
-      const next = { ...current, [gameId]: { ...existing, [kind]: message } }
-      noteErrorRef.current = next
-      return next
-    })
+    } else if (existing?.[kind] !== message) {
+      next = { ...current, [gameId]: { ...existing, [kind]: message } }
+    }
+    noteErrorRef.current = next
+    if (next !== current) setNoteErrors(next)
   }
 
   function queueGameNote(gameId: string, patch: GameNotePatch, options?: { commentRaw?: string }) {
