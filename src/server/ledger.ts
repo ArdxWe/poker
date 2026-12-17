@@ -1,6 +1,6 @@
 import { avatarsFor, avatarKey, isAvatarImage, readAvatarMap, AVATAR_LIMIT, type AvatarMap } from '../avatar.ts'
 import { digestSecret } from '../clubs.ts'
-import type { Game } from '../ledger.ts'
+import { applyGameNotePatch, readVibe, type Game, type GameNotePatch } from '../ledger.ts'
 import {
   SHARE_ID_PATTERN,
   newShareId,
@@ -208,6 +208,33 @@ export async function handleClubApiRequest(
   return handleClubRequest(store, body)
 }
 
+function readNotePatch(value: unknown): GameNotePatch | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as { vibe?: unknown; comment?: unknown }
+  const patch: GameNotePatch = {}
+  let hasField = false
+  if (record.vibe !== undefined) {
+    if (!record.vibe || typeof record.vibe !== 'object' || Array.isArray(record.vibe)) return null
+    const vibe = record.vibe as { name?: unknown; score?: unknown }
+    const name = typeof vibe.name === 'string' ? vibe.name.trim() : ''
+    if (!name) return null
+    if (vibe.score === null) {
+      patch.vibe = { name, score: null }
+    } else {
+      const score = readVibe(vibe.score)
+      if (!score) return null
+      patch.vibe = { name, score }
+    }
+    hasField = true
+  }
+  if ('comment' in record && record.comment !== undefined) {
+    if (record.comment !== null && typeof record.comment !== 'string') return null
+    patch.comment = record.comment
+    hasField = true
+  }
+  return hasField ? patch : null
+}
+
 export async function handleClubRequest(store: ClubStore, body: unknown): Promise<ClubResponse> {
   if (!body || typeof body !== 'object') return { ok: false, reason: 'failed' }
   const request = body as {
@@ -219,6 +246,7 @@ export async function handleClubRequest(store: ClubStore, body: unknown): Promis
     token?: unknown
     game?: unknown
     gameId?: unknown
+    patch?: unknown
     image?: unknown
   }
   if (request.op === 'create') {
@@ -270,7 +298,14 @@ export async function handleClubRequest(store: ClubStore, body: unknown): Promis
     if (!club || typeof request.token !== 'string') return { ok: false, reason: 'missing' }
     return { ok: true, token: request.token, club }
   }
-  if (request.op === 'unlock' || request.op === 'save' || request.op === 'delete' || request.op === 'import' || request.op === 'setAvatar') {
+  if (
+    request.op === 'unlock' ||
+    request.op === 'save' ||
+    request.op === 'updateNotes' ||
+    request.op === 'delete' ||
+    request.op === 'import' ||
+    request.op === 'setAvatar'
+  ) {
     const club = await sessionClub(store, request.token)
     if (!club || typeof request.token !== 'string') return { ok: false, reason: 'missing' }
     if (request.op === 'setAvatar') {
@@ -295,6 +330,14 @@ export async function handleClubRequest(store: ClubStore, body: unknown): Promis
       const game = readStoredGame(request.game)
       if (!game) return { ok: false, reason: 'failed' }
       await store.set(`game/${club.readHash}/${game.id}`, JSON.stringify(game))
+    } else if (request.op === 'updateNotes') {
+      if (typeof request.gameId !== 'string' || !request.gameId) return { ok: false, reason: 'failed' }
+      const patch = readNotePatch(request.patch)
+      if (!patch) return { ok: false, reason: 'failed' }
+      const key = `game/${club.readHash}/${request.gameId}`
+      const existing = await loadGame(store, key)
+      if (!existing || existing.id !== request.gameId) return { ok: false, reason: 'missing' }
+      await store.set(key, JSON.stringify(applyGameNotePatch(existing, patch)))
     } else if (request.op === 'delete') {
       if (typeof request.gameId !== 'string' || !request.gameId) return { ok: false, reason: 'failed' }
       await store.delete(`game/${club.readHash}/${request.gameId}`)

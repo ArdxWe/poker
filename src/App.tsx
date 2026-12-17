@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { avatarInitials, avatarKey, avatarsFor, isAvatarImage, readAvatarFile } from './avatar'
 import {
+  applyGameNotePatch,
   chipsLeft,
   formatAmount,
   formatSigned,
@@ -16,6 +17,7 @@ import {
   vibeName,
   wholeNumber,
   type Game,
+  type GameNotePatch,
   type Session,
   type VibeScore,
 } from './ledger'
@@ -46,6 +48,7 @@ import {
   pendingPassword,
   readShortClubShare,
   readShortGameShare,
+  saveGameNotes,
   savePlayerAvatar,
   type CreateShareInput,
 } from './serverClient'
@@ -76,14 +79,16 @@ function formatPlayedAt(playedAt: string) {
   return `${day}, ${clock}`
 }
 
-function withComment(game: Game, raw: string): Game {
-  const comment = readGameComment(raw)
-  if (!comment) {
-    const next = { ...game }
-    delete next.comment
-    return next
-  }
-  return { ...game, comment }
+type PendingNoteOp = {
+  id: number
+  clubId: string
+  gameId: string
+  patch: GameNotePatch
+}
+
+type GameNoteError = {
+  vibe?: string
+  comment?: string
 }
 
 function PlayerAvatar({ name, src }: { name: string; src?: string }) {
@@ -289,13 +294,14 @@ export function App() {
   const [isSaving, setIsSaving] = useState(false)
   const [commentFor, setCommentFor] = useState<string | null>(null)
   const [commentDraft, setCommentDraft] = useState('')
-  const [noteError, setNoteError] = useState('')
+  const [noteErrors, setNoteErrors] = useState<Record<string, GameNoteError>>({})
   const [noteTick, setNoteTick] = useState(0)
   const pageHeading = useRef<HTMLHeadingElement>(null)
   const previousScreen = useRef<string | null>(null)
   const clubScroll = useRef(0)
   const historyReturnGame = useRef<string | null>(null)
   const activeClubId = useRef(opened?.id ?? null)
+  const openedRef = useRef(opened)
   const savingGame = useRef(false)
   const submittingDoor = useRef(false)
   const pendingRecords = useRef(new Map<string, { id: string; playedAt: string }>())
@@ -304,12 +310,34 @@ export function App() {
   const failedAvatarSaves = useRef(new Map<string, string>())
   const openGameIdRef = useRef<string | null>(null)
   const openSharedGameIdRef = useRef<string | null>(null)
-  const pendingNotes = useRef<Game | null>(null)
-  const noteDepth = useRef(0)
+  const commentForRef = useRef<string | null>(null)
+  const commentDraftRef = useRef('')
+  const pendingNoteOps = useRef<PendingNoteOp[]>([])
+  const noteOpSeq = useRef(0)
+  const cancelledNoteGames = useRef(new Set<string>())
   const noteQueue = useRef(Promise.resolve())
   const leavingShare = useRef(false)
   const appliedOwnedHistory = useRef(false)
   const appliedSharedHistory = useRef(false)
+  openedRef.current = opened
+  commentForRef.current = commentFor
+  commentDraftRef.current = commentDraft
+
+  useEffect(() => {
+    if (commentForRef.current && commentForRef.current !== openGameId) {
+      commentForRef.current = null
+      commentDraftRef.current = ''
+      setCommentFor(null)
+      setCommentDraft('')
+    }
+    setNoteErrors((current) => {
+      if (!openGameId) return Object.keys(current).length > 0 ? {} : current
+      const kept = current[openGameId]
+      const keys = Object.keys(current)
+      if (keys.length === 0 || (keys.length === 1 && keys[0] === openGameId)) return current
+      return kept ? { [openGameId]: kept } : {}
+    })
+  }, [openGameId])
 
   useEffect(() => {
     if (draft.clubId) saveSession(draft.clubId, draft.session, draft.adoptLegacy)
@@ -488,6 +516,13 @@ export function App() {
       setEditingPlayerId(null)
       setSavedGameId(null)
       setWriteError('')
+      commentForRef.current = null
+      commentDraftRef.current = ''
+      setCommentFor(null)
+      setCommentDraft('')
+      setNoteErrors({})
+      pendingNoteOps.current = []
+      cancelledNoteGames.current.clear()
       draftPick.current += 1
       draftPhoto.current = null
       failedAvatarSaves.current.clear()
@@ -764,51 +799,125 @@ export function App() {
   }
 
   async function removeGame(id: string) {
-    if (opened) {
-      const removed = await clubClient.deleteGame(opened, id, '')
-      if (activeClubId.current !== opened.id) return
-      if (!removed.ok) {
+    if (!opened) return
+    const clubId = opened.id
+    cancelledNoteGames.current.add(id)
+    pendingNoteOps.current = pendingNoteOps.current.filter((op) => !(op.clubId === clubId && op.gameId === id))
+    setNoteTick((tick) => tick + 1)
+    if (commentForRef.current === id) {
+      commentForRef.current = null
+      commentDraftRef.current = ''
+      setCommentFor(null)
+      setCommentDraft('')
+    }
+    setNoteErrors((current) => {
+      if (!current[id]) return current
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+    let removed: Awaited<ReturnType<typeof clubClient.deleteGame>>
+    try {
+      removed = await clubClient.deleteGame(opened, id, '')
+    } catch {
+      if (activeClubId.current === clubId) {
+        cancelledNoteGames.current.delete(id)
         setWriteError('Could not remove that game.')
-        return
       }
-      setOpened(removed.club)
-      setOffline(false)
-    } else {
       return
     }
+    if (activeClubId.current !== clubId) return
+    if (!removed.ok) {
+      cancelledNoteGames.current.delete(id)
+      setWriteError('Could not remove that game.')
+      return
+    }
+    setOpened(removed.club)
+    setOffline(false)
     setWriteError('')
     setConfirmingGameId(null)
     if (openGameId === id) setOpenGameId(null)
   }
 
-  function editableGame(): Game | null {
-    return pendingNotes.current ?? openGame
+  function withPendingNotes(game: Game): Game {
+    let next = game
+    for (const op of pendingNoteOps.current) {
+      if (op.clubId === activeClubId.current && op.gameId === game.id) {
+        next = applyGameNotePatch(next, op.patch)
+      }
+    }
+    return next
   }
 
-  function queueGameNotes(next: Game) {
+  function editableGame(): Game | null {
+    return openGame ? withPendingNotes(openGame) : null
+  }
+
+  function setGameNoteError(gameId: string, kind: 'vibe' | 'comment', message: string) {
+    setNoteErrors((current) => {
+      const existing = current[gameId]
+      if (!message) {
+        if (!existing || !existing[kind]) return current
+        const nextGame = { ...existing }
+        delete nextGame[kind]
+        const next = { ...current }
+        if (nextGame.vibe || nextGame.comment) next[gameId] = nextGame
+        else delete next[gameId]
+        return next
+      }
+      if (existing?.[kind] === message) return current
+      return { ...current, [gameId]: { ...existing, [kind]: message } }
+    })
+  }
+
+  function queueGameNote(gameId: string, patch: GameNotePatch, options?: { commentRaw?: string }) {
     const club = opened
     if (!club) return
-    pendingNotes.current = next
-    setNoteTick((tick) => tick + 1)
-    noteDepth.current += 1
     const clubId = club.id
+    const kind: 'vibe' | 'comment' = 'comment' in patch ? 'comment' : 'vibe'
+    const op: PendingNoteOp = { id: ++noteOpSeq.current, clubId, gameId, patch }
+    pendingNoteOps.current = [...pendingNoteOps.current, op]
+    setNoteTick((tick) => tick + 1)
     noteQueue.current = noteQueue.current.then(async () => {
       try {
-        if (activeClubId.current !== clubId) return
-        const saved = await clubClient.saveGame(club, next, '')
-        if (activeClubId.current !== clubId) return
+        if (activeClubId.current !== clubId || cancelledNoteGames.current.has(gameId)) return
+        const saved = await saveGameNotes(gameId, patch)
+        if (activeClubId.current !== clubId || cancelledNoteGames.current.has(gameId)) return
         if (!saved.ok) {
-          setNoteError('Could not save.')
+          if (saved.reason === 'missing') {
+            setGameNoteError(gameId, 'vibe', '')
+            setGameNoteError(gameId, 'comment', '')
+          } else if (openGameIdRef.current === gameId) {
+            setGameNoteError(gameId, kind, 'Could not save.')
+          }
           return
         }
-        setNoteError('')
-        setOpened(saved.club)
+        setGameNoteError(gameId, kind, '')
+        if (kind === 'comment' && commentForRef.current === gameId && commentDraftRef.current === options?.commentRaw) {
+          commentForRef.current = null
+          commentDraftRef.current = ''
+          setCommentFor(null)
+          setCommentDraft('')
+        }
+        if (saved.stale) {
+          setOpened((current) => {
+            if (!current || current.id !== clubId) return current
+            return {
+              ...current,
+              games: current.games.map((game) => (game.id === gameId ? applyGameNotePatch(game, patch) : game)),
+            }
+          })
+        } else {
+          setOpened((current) => (current && current.id === clubId ? saved.club : current))
+        }
         setOffline(false)
       } catch {
-        if (activeClubId.current === clubId) setNoteError('Could not save.')
+        if (activeClubId.current === clubId && !cancelledNoteGames.current.has(gameId) && openGameIdRef.current === gameId) {
+          setGameNoteError(gameId, kind, 'Could not save.')
+        }
       } finally {
-        noteDepth.current -= 1
-        if (noteDepth.current === 0) pendingNotes.current = null
+        pendingNoteOps.current = pendingNoteOps.current.filter((item) => item.id !== op.id)
+        setNoteTick((tick) => tick + 1)
       }
     })
   }
@@ -817,16 +926,10 @@ export function App() {
     const current = editableGame()
     if (!current) return
     const key = name.trim().toLocaleLowerCase()
-    const players = current.players.map((player) => {
-      if (player.name.trim().toLocaleLowerCase() !== key) return player
-      if (player.vibe === score) {
-        const cleared = { ...player }
-        delete cleared.vibe
-        return cleared
-      }
-      return { ...player, vibe: score }
-    })
-    queueGameNotes({ ...current, players })
+    const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
+    if (!target) return
+    const nextScore = target.vibe === score ? null : score
+    queueGameNote(current.id, { vibe: { name: target.name, score: nextScore } })
   }
 
   function commentValue(game: Game): string {
@@ -835,10 +938,24 @@ export function App() {
 
   function commitComment() {
     const current = editableGame()
-    if (!current || commentFor !== current.id) return
-    const next = withComment(current, commentDraft)
-    if ((next.comment ?? '') === (current.comment ?? '') && !noteError) return
-    queueGameNotes(next)
+    if (!current || commentForRef.current !== current.id) return
+    const raw = commentDraftRef.current
+    const nextComment = readGameComment(raw) ?? null
+    const currentComment = current.comment ?? null
+    if (nextComment === currentComment) {
+      const hasPendingComment = pendingNoteOps.current.some(
+        (op) => op.clubId === activeClubId.current && op.gameId === current.id && 'comment' in op.patch,
+      )
+      if (!hasPendingComment) {
+        setGameNoteError(current.id, 'comment', '')
+        commentForRef.current = null
+        commentDraftRef.current = ''
+        setCommentFor(null)
+        setCommentDraft('')
+      }
+      return
+    }
+    queueGameNote(current.id, { comment: nextComment }, { commentRaw: raw })
   }
 
   async function submitClubDoor(event: FormEvent) {
@@ -1085,18 +1202,45 @@ export function App() {
   function copyGameShare(game: Game, flashFor: string) {
     const clubName = sharedClub ? sharedClubName : opened?.name
     const source = sharedView?.status === 'ready' ? sharedView.avatars : opened?.avatars
-    const avatars = source ? avatarsFor(source, game.players.map((player) => player.name)) : undefined
-    const inlineLink = () => buildShareUrl({
-      ...game,
-      clubName,
-      ...(avatars && Object.keys(avatars).length > 0 ? { avatars } : {}),
-    })
-    const url = sharedClub ? inlineLink() : shareLink({ op: 'shareGame', gameId: game.id }, inlineLink)
+    if (sharedClub) {
+      const avatars = source ? avatarsFor(source, game.players.map((player) => player.name)) : undefined
+      const url = buildShareUrl({
+        ...game,
+        clubName,
+        ...(avatars && Object.keys(avatars).length > 0 ? { avatars } : {}),
+      })
+      if (!url) {
+        setShareFlashFor(flashFor)
+        setShareFlash('Try again')
+        return
+      }
+      void copyShareLink(url, flashFor)
+      return
+    }
+    const fallbackGame = withPendingNotes(game)
+    const clubId = activeClubId.current
+    const url = (async () => {
+      await noteQueue.current.catch(() => undefined)
+      const cachedClub = clubClient.cached()
+      const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
+      const latestGame = latestClub?.games.find((item) => item.id === game.id)
+      const snapshotGame = latestGame ? withPendingNotes(latestGame) : fallbackGame
+      const avatarSource = latestClub?.avatars ?? source
+      const avatars = avatarSource ? avatarsFor(avatarSource, snapshotGame.players.map((player) => player.name)) : undefined
+      const inlineLink = () => buildShareUrl({
+        ...snapshotGame,
+        clubName: latestClub?.name ?? clubName,
+        ...(avatars && Object.keys(avatars).length > 0 ? { avatars } : {}),
+      })
+      return shareLink({ op: 'shareGame', gameId: game.id }, inlineLink)
+    })()
     void copyShareLink(url, flashFor)
   }
 
   function shareOpenGame() {
-    if (openGame) copyGameShare(openGame, 'open')
+    if (!openGame) return
+    commitComment()
+    copyGameShare(openGame, 'open')
   }
 
   function shareListedGame(game: Game) {
@@ -1106,9 +1250,18 @@ export function App() {
 
   function shareClub() {
     setConfirmingGameId(null)
-    const names = club.flatMap((game) => game.players.map((player) => player.name))
-    const avatars = opened?.avatars ? avatarsFor(opened.avatars, names) : undefined
-    void copyShareLink(shareLink({ op: 'shareClub' }, () => buildClubShareUrl({ games: club, avatars })), 'club')
+    const clubId = activeClubId.current
+    const url = (async () => {
+      await noteQueue.current.catch(() => undefined)
+      const cachedClub = clubClient.cached()
+      const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
+      const games = (latestClub?.games ?? club).map(withPendingNotes)
+      const names = games.flatMap((game) => game.players.map((player) => player.name))
+      const avatarSource = latestClub?.avatars ?? opened?.avatars
+      const avatars = avatarSource ? avatarsFor(avatarSource, names) : undefined
+      return shareLink({ op: 'shareClub' }, () => buildClubShareUrl({ games, avatars }))
+    })()
+    void copyShareLink(url, 'club')
   }
 
   const isSharedView = sharedView !== null
@@ -1116,9 +1269,12 @@ export function App() {
   const showingDoor = !isSharedView && !showingPassword && askingPassword
   const viewingGame = !isSharedView && !showingPassword && !showingDoor && page === 'club'
   const displayedGame = sharedGame ?? sharedClubGame ?? (viewingGame ? openGame : null)
-  const liveGame = displayedGame && noteTick >= 0 && pendingNotes.current?.id === displayedGame.id
-    ? pendingNotes.current
+  const liveGame = displayedGame && !isSharedView && noteTick >= 0
+    ? withPendingNotes(displayedGame)
     : displayedGame
+  const displayedNoteError = displayedGame && !isSharedView
+    ? noteErrors[displayedGame.id]?.comment ?? noteErrors[displayedGame.id]?.vibe ?? ''
+    : ''
   const gameBuyIns = displayedGame?.players.reduce((total, player) => total + player.buyIns, 0) ?? 0
   const gameTotal = displayedGame?.players.reduce((total, player) => total + player.net, 0) ?? 0
   const gameTotalTone = gameTotal > 0 ? 'up' : gameTotal < 0 ? 'down' : 'even'
@@ -1329,13 +1485,17 @@ export function App() {
                   placeholder="A note about this game"
                   value={commentValue(liveGame ?? displayedGame)}
                   onChange={(event) => {
-                    setCommentFor((liveGame ?? displayedGame).id)
-                    setCommentDraft(event.target.value)
+                    const id = (liveGame ?? displayedGame).id
+                    const value = event.target.value
+                    commentForRef.current = id
+                    commentDraftRef.current = value
+                    setCommentFor(id)
+                    setCommentDraft(value)
                   }}
                   onBlur={commitComment}
                 />
               </label>
-              {noteError ? <p className="share-note" role="alert">{noteError}</p> : null}
+              {displayedNoteError ? <p className="share-note" role="alert">{displayedNoteError}</p> : null}
               <button type="submit" className="nav-link">Save</button>
             </form>
           )}

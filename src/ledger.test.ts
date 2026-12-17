@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  applyGameNotePatch,
   chipsLeft,
   formatSigned,
   GAME_COMMENT_LIMIT,
@@ -193,4 +194,34 @@ test('a game comment is trimmed and kept short', () => {
   assert.equal(readGameComment('   '), undefined)
   assert.equal(readGameComment(4), undefined)
   assert.equal(readGameComment('x'.repeat(GAME_COMMENT_LIMIT + 40))?.length, GAME_COMMENT_LIMIT)
+})
+
+test('applying a note patch updates only the requested player vibe or comment', () => {
+  const base = {
+    id: 'g1',
+    title: 'Friday',
+    playedAt: '2026-11-08T12:00:00.000Z',
+    oneBuyIn: 200,
+    players: [
+      { name: 'Alex', buyIns: 1, left: 400, net: 200, vibe: 4 as const },
+      { name: 'Sam', buyIns: 1, left: 0, net: -200 },
+    ],
+    comment: 'Good game.',
+  }
+  const withSamVibe = applyGameNotePatch(base, { vibe: { name: 'sam', score: 2 } })
+  assert.equal(withSamVibe.players[0]?.vibe, 4)
+  assert.equal(withSamVibe.players[1]?.vibe, 2)
+  assert.equal(withSamVibe.comment, 'Good game.')
+
+  const clearedAlex = applyGameNotePatch(withSamVibe, { vibe: { name: 'Alex', score: null } })
+  assert.equal(clearedAlex.players[0]?.vibe, undefined)
+  assert.equal(clearedAlex.players[1]?.vibe, 2)
+
+  const updatedComment = applyGameNotePatch(clearedAlex, { comment: '  Late finish  ' })
+  assert.equal(updatedComment.comment, 'Late finish')
+  assert.equal(updatedComment.players[1]?.vibe, 2)
+
+  const clearedComment = applyGameNotePatch(updatedComment, { comment: '   ' })
+  assert.equal(clearedComment.comment, undefined)
+  assert.equal(clearedComment.players[1]?.vibe, 2)
 })

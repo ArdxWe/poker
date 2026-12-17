@@ -50,6 +50,69 @@ test('a saved game keeps each player vibe and the game comment', async () => {
   assert.equal(cleared.club.games[0]?.players.every((player) => player.vibe === undefined), true)
 })
 
+test('updating notes merges only the changed field and does not restore a deleted game', async () => {
+  const store = createMemoryClubStore()
+  const initial: Game = {
+    ...sample,
+    players: [
+      { name: 'Alex', buyIns: 1, left: 400, net: 200 },
+      { name: 'Sam', buyIns: 1, left: 0, net: -200 },
+    ],
+  }
+  const created = await handleClubRequest(store, { op: 'create', name: 'Notes', readPassword: 'notes2', games: [initial] })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+
+  const alexVibe = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { vibe: { name: 'Alex', score: 5 } },
+  })
+  assert.equal(alexVibe.ok, true)
+  if (!alexVibe.ok) return
+  assert.equal(alexVibe.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 5)
+
+  const samVibe = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { vibe: { name: 'Sam', score: 2 } },
+  })
+  assert.equal(samVibe.ok, true)
+  if (!samVibe.ok) return
+  assert.equal(samVibe.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 5)
+  assert.equal(samVibe.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
+
+  const withComment = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { comment: '  Wild river.  ' },
+  })
+  assert.equal(withComment.ok, true)
+  if (!withComment.ok) return
+  assert.equal(withComment.club.games[0]?.comment, 'Wild river.')
+  assert.equal(withComment.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 5)
+  assert.equal(withComment.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
+
+  const deleted = await handleClubRequest(store, { op: 'delete', token: created.token, gameId: initial.id })
+  assert.equal(deleted.ok, true)
+
+  const afterDelete = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { comment: 'Should not restore' },
+  })
+  assert.deepEqual(afterDelete, { ok: false, reason: 'missing' })
+
+  const refreshed = await handleClubRequest(store, { op: 'refresh', token: created.token })
+  assert.equal(refreshed.ok, true)
+  if (!refreshed.ok) return
+  assert.equal(refreshed.club.games.length, 0)
+})
+
 test('a club and its games stay on the server', async () => {
   const store = createMemoryClubStore()
   const created = await handleClubRequest(store, {

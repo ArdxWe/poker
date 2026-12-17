@@ -111,6 +111,40 @@ export type Game = {
   comment?: string
 }
 
+export type GameNotePatch = {
+  vibe?: { name: string; score: VibeScore | null }
+  comment?: string | null
+}
+
+export function applyGameNotePatch(game: Game, patch: GameNotePatch): Game {
+  let next = game
+  if (patch.vibe) {
+    const key = nameKey(patch.vibe.name)
+    const score = patch.vibe.score
+    const players = next.players.map((player) => {
+      if (nameKey(player.name) !== key) return player
+      if (score === null) {
+        const cleared = { ...player }
+        delete cleared.vibe
+        return cleared
+      }
+      return { ...player, vibe: score }
+    })
+    next = { ...next, players }
+  }
+  if ('comment' in patch && patch.comment !== undefined) {
+    const comment = patch.comment === null ? undefined : readGameComment(patch.comment)
+    if (!comment) {
+      const cleared = { ...next }
+      delete cleared.comment
+      next = cleared
+    } else {
+      next = { ...next, comment }
+    }
+  }
+  return next
+}
+
 export type Standing = {
   name: string
   net: number
