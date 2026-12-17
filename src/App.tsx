@@ -13,7 +13,6 @@ import {
   playersByNet,
   readGameComment,
   readPlayerRemarkText,
-  readRemarkId,
   recordGame,
   standings,
   summarize,
@@ -91,16 +90,13 @@ type PendingNoteOp = {
   patch: GameNotePatch
 }
 
-type RemarkFailure = {
-  message: string
-  text?: string
-  id?: string
-}
+type NoteFailures = Map<string, Map<string, GameNotePatch>>
 
-type GameNoteError = {
-  vibes?: Map<string, number | null>
-  comment?: string
-  remarks?: Record<string, RemarkFailure>
+// A score replaces a player's score, but each comment has an independent identity.
+function noteKey(patch: GameNotePatch): string {
+  if (patch.vibe) return JSON.stringify(['vibe', patch.vibe.name.trim().toLocaleLowerCase()])
+  if (patch.remark) return JSON.stringify(['remark', patch.remark.name.trim().toLocaleLowerCase(), patch.remark.id])
+  return JSON.stringify(['comment', patch.gameComment?.id])
 }
 
 function VibeField({
@@ -171,50 +167,26 @@ function VibeField({
 
 function RemarkComposer({
   name,
-  restore,
-  onRestore,
   onAdd,
   committers,
 }: {
   name: string
-  restore?: { id: string; text: string }
-  onRestore: () => void
-  onAdd: (text: string, id?: string) => void
+  onAdd: (text: string) => void
   committers: RefObject<Set<() => void>>
 }) {
   const [draft, setDraft] = useState('')
   const draftRef = useRef('')
-  draftRef.current = draft
-  const onRestoreRef = useRef(onRestore)
-  onRestoreRef.current = onRestore
-  const waiting = useRef<{ id: string; text: string } | undefined>(undefined)
-  const armed = useRef<{ id: string; text: string } | undefined>(undefined)
-
-  function showWaiting() {
-    const held = waiting.current
-    if (!held || readPlayerRemarkText(draftRef.current)) return
-    waiting.current = undefined
-    armed.current = held
-    draftRef.current = held.text
-    setDraft(held.text)
-    onRestoreRef.current()
-  }
 
   function commit() {
     const text = readPlayerRemarkText(draftRef.current)
     if (!text) return
-    const reuse = armed.current?.text === text ? armed.current.id : undefined
-    armed.current = undefined
     draftRef.current = ''
     setDraft('')
-    onAdd(text, reuse)
-    showWaiting()
+    onAdd(text)
   }
 
   const commitRef = useRef(commit)
   commitRef.current = commit
-  const showWaitingRef = useRef(showWaiting)
-  showWaitingRef.current = showWaiting
 
   useEffect(() => {
     const set = committers.current
@@ -224,14 +196,6 @@ function RemarkComposer({
       set.delete(flush)
     }
   }, [committers])
-
-  const restoreId = restore?.id
-  const restoreText = restore?.text
-  useEffect(() => {
-    if (!restoreId || !restoreText) return
-    waiting.current = { id: restoreId, text: restoreText }
-    showWaitingRef.current()
-  }, [restoreId, restoreText])
 
   return (
     <input
@@ -243,12 +207,6 @@ function RemarkComposer({
       onChange={(event) => {
         const next = event.target.value.slice(0, PLAYER_REMARK_LIMIT)
         draftRef.current = next
-        if (!readPlayerRemarkText(next)) {
-          armed.current = undefined
-          setDraft(next)
-          showWaiting()
-          return
-        }
         setDraft(next)
       }}
       onBlur={commit}
@@ -286,23 +244,23 @@ function HandRow({
   player,
   avatar,
   score,
-  onRetryScore,
+  onRetry,
+  onDismiss,
   readOnly,
-  error,
+  failures,
   onAdd,
   onRemove,
-  onRestore,
   committers,
 }: {
   player: GamePlayer
   avatar?: string
   score: ReactNode
-  onRetryScore: (score: number | null) => void
+  onRetry: (patch: GameNotePatch) => void
+  onDismiss: (patch: GameNotePatch) => void
   readOnly: boolean
-  error?: GameNoteError
-  onAdd: (text: string, id?: string) => void
+  failures: GameNotePatch[]
+  onAdd: (text: string) => void
   onRemove: (id: string) => void
-  onRestore: () => void
   committers: RefObject<Set<() => void>>
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -311,9 +269,8 @@ function HandRow({
   const canExpand = !readOnly || remarks.length > 0
   const tone = player.net > 0 ? 'up' : player.net < 0 ? 'down' : 'even'
   const key = player.name.trim().toLocaleLowerCase()
-  const failedScore = readOnly ? undefined : error?.vibes?.get(key)
-  const ownError = error?.remarks?.[key]
-  const restore = ownError?.id && ownError.text ? { id: ownError.id, text: ownError.text } : undefined
+  const failedScore = failures.find((patch) => patch.vibe?.name.trim().toLocaleLowerCase() === key)
+  const failedRemarks = failures.filter((patch) => patch.remark?.name.trim().toLocaleLowerCase() === key)
   const label = (
     <>
       <PlayerAvatar name={player.name} src={avatar} />
@@ -344,11 +301,14 @@ function HandRow({
         <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
         {score}
       </div>
-      {failedScore !== undefined && (
+      {failedScore?.vibe && (
         <p className="share-note" role="alert">
-          {failedScore === null ? 'Could not clear Aggro.' : `Could not save Aggro ${failedScore}.`}{' '}
-          <button className="nav-link" type="button" onClick={() => onRetryScore(failedScore)}>Retry</button>
+          {failedScore.vibe.score === null ? 'Could not clear Aggro.' : `Could not save Aggro ${failedScore.vibe.score}.`}{' '}
+          <button className="nav-link" type="button" onClick={() => onRetry(failedScore)}>Retry</button>
         </p>
+      )}
+      {!expanded && failedRemarks.length > 0 && (
+        <p className="share-note" role="alert">Could not save comments. Open to retry.</p>
       )}
       {canExpand && (
         <div id={panelId} className="player-remarks" hidden={!expanded}>
@@ -360,18 +320,23 @@ function HandRow({
               onRemove={readOnly ? undefined : () => onRemove(remark.id)}
             />
           ))}
+          {failedRemarks.map((patch) => (
+            <div key={noteKey(patch)} className="share-note" role="alert">
+              {patch.remark?.text ? <p>{patch.remark.text}</p> : null}
+              {patch.remark?.text ? 'Could not save.' : 'Could not remove comment.'}{' '}
+              <button className="nav-link" type="button" onClick={() => onRetry(patch)}>Retry</button>
+              <button className="nav-link" type="button" onClick={() => onDismiss(patch)}>Dismiss</button>
+            </div>
+          ))}
           {readOnly || remarks.length >= PLAYER_REMARK_CAP ? null : (
             <RemarkComposer
               name={player.name}
-              restore={restore}
-              onRestore={onRestore}
               onAdd={onAdd}
               committers={committers}
             />
           )}
         </div>
       )}
-      {ownError?.message ? <p className="share-note" role="alert">{ownError.message}</p> : null}
     </li>
   )
 }
@@ -578,7 +543,7 @@ export function App() {
   const [savedGameId, setSavedGameId] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [commentDrafts, setCommentDrafts] = useState(new Map<string, { id: string; text: string }>())
-  const [noteErrors, setNoteErrors] = useState<Record<string, GameNoteError>>({})
+  const [noteErrors, setNoteErrors] = useState<NoteFailures>(() => new Map())
   const [noteTick, setNoteTick] = useState(0)
   const pageHeading = useRef<HTMLHeadingElement>(null)
   const previousScreen = useRef<string | null>(null)
@@ -600,7 +565,7 @@ export function App() {
   const noteOpSeq = useRef(0)
   const cancelledNoteGames = useRef(new Set<string>())
   const noteQueue = useRef(Promise.resolve())
-  const noteErrorRef = useRef<Record<string, GameNoteError>>({})
+  const noteErrorRef = useRef(noteErrors)
   const leavingShare = useRef(false)
   const appliedOwnedHistory = useRef(false)
   const appliedSharedHistory = useRef(false)
@@ -787,8 +752,8 @@ export function App() {
       setSavedGameId(null)
       setWriteError('')
       setCommentDrafts(new Map())
-      noteErrorRef.current = {}
-      setNoteErrors({})
+      noteErrorRef.current = new Map()
+      setNoteErrors(noteErrorRef.current)
       pendingNoteOps.current = []
       cancelledNoteGames.current.clear()
       draftPick.current += 1
@@ -1073,18 +1038,7 @@ export function App() {
     pendingNoteOps.current = pendingNoteOps.current.filter((op) => !(op.clubId === clubId && op.gameId === id))
     setNoteTick((tick) => tick + 1)
     clearCommentDraft(id)
-    if (noteErrorRef.current[id]) {
-      const next = { ...noteErrorRef.current }
-      delete next[id]
-      noteErrorRef.current = next
-    }
-    setNoteErrors((current) => {
-      if (!current[id]) return current
-      const next = { ...current }
-      delete next[id]
-      noteErrorRef.current = next
-      return next
-    })
+    clearNoteFailure(id)
     await noteQueue.current
     if (activeClubId.current !== clubId) return
     let removed: Awaited<ReturnType<typeof clubClient.deleteGame>>
@@ -1124,90 +1078,26 @@ export function App() {
     return openGame ? withPendingNotes(openGame) : null
   }
 
-  function noteStillOpen(error: GameNoteError): boolean {
-    return Boolean(error.vibes?.size || error.comment || (error.remarks && Object.keys(error.remarks).length > 0))
-  }
-
-  function remarkKey(name: string): string {
-    return name.trim().toLocaleLowerCase()
-  }
-
-  function setGameNoteError(gameId: string, kind: 'comment' | 'vibes', message: string, vibe?: GameNotePatch['vibe']) {
-    const current = noteErrorRef.current
-    const existing = current[gameId]
-    const nextGame = { ...existing }
-    if (vibe) {
-      const key = remarkKey(vibe.name)
-      const failures = new Map(existing?.vibes)
-      if (message) failures.set(key, vibe.score)
-      else if (!failures.delete(key)) return
-      if (failures.size) nextGame.vibes = failures
-      else delete nextGame.vibes
-    } else if (!message) {
-      if (!existing?.[kind]) return
-      delete nextGame[kind]
-    } else {
-      nextGame.comment = message
-    }
-    const next = { ...current }
-    if (noteStillOpen(nextGame)) next[gameId] = nextGame
-    else delete next[gameId]
+  function updateNoteFailures(gameId: string, failures: Map<string, GameNotePatch>) {
+    const next = new Map(noteErrorRef.current)
+    if (failures.size) next.set(gameId, failures)
+    else next.delete(gameId)
     noteErrorRef.current = next
     setNoteErrors(next)
   }
 
-  function setRemarkError(
-    gameId: string,
-    name: string,
-    message: string,
-    detail?: { text?: string; id?: string },
-  ) {
-    const current = noteErrorRef.current
-    const existing = current[gameId]
-    const key = remarkKey(name)
-    const remarks = { ...(existing?.remarks ?? {}) }
-    if (!message) {
-      if (!remarks[key]) return
-      delete remarks[key]
-    } else {
-      const prior = remarks[key]
-      const text = detail?.text
-      const id = detail?.id
-      if (prior?.message === message && prior.text === text && prior.id === id) return
-      remarks[key] = text ? { message, text, ...(id ? { id } : {}) } : { message }
-    }
-    const nextGame: GameNoteError = { ...(existing ?? {}) }
-    if (Object.keys(remarks).length > 0) nextGame.remarks = remarks
-    else delete nextGame.remarks
-    const next = { ...current }
-    if (noteStillOpen(nextGame)) next[gameId] = nextGame
-    else delete next[gameId]
-    noteErrorRef.current = next
-    setNoteErrors(next)
+  function clearNoteFailure(gameId: string, patch?: GameNotePatch) {
+    const current = noteErrorRef.current.get(gameId)
+    if (!current) return
+    const failures = patch ? new Map(current) : new Map<string, GameNotePatch>()
+    if (patch && !failures.delete(noteKey(patch))) return
+    updateNoteFailures(gameId, failures)
   }
 
-  function clearRemarkErrors(gameId: string) {
-    const current = noteErrorRef.current
-    const existing = current[gameId]
-    if (!existing?.remarks) return
-    const nextGame = { ...existing }
-    delete nextGame.remarks
-    const next = { ...current }
-    if (noteStillOpen(nextGame)) next[gameId] = nextGame
-    else delete next[gameId]
-    noteErrorRef.current = next
-    setNoteErrors(next)
-  }
-
-  function clearRemarkRestore(gameId: string, name: string) {
-    const current = noteErrorRef.current
-    const existing = current[gameId]
-    const key = remarkKey(name)
-    const row = existing?.remarks?.[key]
-    if (!row?.text && !row?.id) return
-    const remarks = { ...existing.remarks, [key]: { message: row.message } }
-    noteErrorRef.current = { ...current, [gameId]: { ...existing, remarks } }
-    setNoteErrors(noteErrorRef.current)
+  function reportNoteFailure(gameId: string, patch: GameNotePatch) {
+    const failures = new Map(noteErrorRef.current.get(gameId))
+    failures.set(noteKey(patch), patch)
+    updateNoteFailures(gameId, failures)
   }
 
   function clearCommentDraft(gameId: string, savedId?: string) {
@@ -1219,23 +1109,10 @@ export function App() {
     })
   }
 
-  function reportNoteFailure(gameId: string, patch: GameNotePatch) {
-    if (patch.remark) {
-      const { name, text, id } = patch.remark
-      setRemarkError(gameId, name, 'Could not save.', text ? { text, id } : undefined)
-    } else if (patch.vibe) {
-      setGameNoteError(gameId, 'vibes', 'Could not save.', patch.vibe)
-    } else {
-      // The draft stays with this game until its own write succeeds, even after Back.
-      setGameNoteError(gameId, 'comment', 'Could not save.')
-    }
-  }
-
   function queueGameNote(gameId: string, patch: GameNotePatch) {
     const club = opened
     if (!club) return
     const clubId = club.id
-    const kind = patch.vibe ? 'vibes' : 'comment'
     const op: PendingNoteOp = { id: ++noteOpSeq.current, clubId, gameId, patch }
     pendingNoteOps.current = [...pendingNoteOps.current, op]
     setNoteTick((tick) => tick + 1)
@@ -1246,17 +1123,14 @@ export function App() {
         if (activeClubId.current !== clubId || cancelledNoteGames.current.has(gameId)) return
         if (!saved.ok) {
           if (saved.reason === 'missing') {
-            setGameNoteError(gameId, 'vibes', '')
-            setGameNoteError(gameId, 'comment', '')
-            clearRemarkErrors(gameId)
+            clearNoteFailure(gameId)
             clearCommentDraft(gameId)
           } else {
             reportNoteFailure(gameId, patch)
           }
           return
         }
-        if (patch.remark) setRemarkError(gameId, patch.remark.name, '')
-        else setGameNoteError(gameId, kind, '', patch.vibe)
+        clearNoteFailure(gameId, patch)
         if (patch.gameComment?.text) clearCommentDraft(gameId, patch.gameComment.id)
         if (saved.stale) {
           setOpened((current) => {
@@ -1290,16 +1164,15 @@ export function App() {
     queueGameNote(current.id, { vibe: { name: target.name, score } })
   }
 
-  function addPlayerRemark(name: string, text: string, id?: string) {
+  function addPlayerRemark(name: string, text: string) {
     const current = editableGame()
     if (!current) return
     const key = name.trim().toLocaleLowerCase()
     const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
     const cleaned = readPlayerRemarkText(text)
     if (!target || !cleaned || (target.remarks?.length ?? 0) >= PLAYER_REMARK_CAP) return
-    const remarkId = readRemarkId(id) ?? newId()
     queueGameNote(current.id, {
-      remark: { name: target.name, id: remarkId, text: cleaned, createdAt: new Date().toISOString() },
+      remark: { name: target.name, id: newId(), text: cleaned, createdAt: new Date().toISOString() },
     })
   }
 
@@ -1588,8 +1461,7 @@ export function App() {
     const url = (async () => {
       await noteQueue.current.catch(() => undefined)
       if (!clubId || activeClubId.current !== clubId) throw new Error('Club changed')
-      const problem = noteErrorRef.current[game.id]
-      if (problem && noteStillOpen(problem)) throw new Error('note')
+      if (noteErrorRef.current.has(game.id)) throw new Error('note')
       const cachedClub = clubClient.cached()
       const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
       const latestGame = latestClub?.games.find((item) => item.id === game.id)
@@ -1634,7 +1506,7 @@ export function App() {
       const cachedClub = clubClient.cached()
       const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
       const games = (latestClub?.games ?? club).map(withPendingNotes)
-      if (games.some((game) => noteStillOpen(noteErrorRef.current[game.id] ?? {}))) throw new Error('note')
+      if (games.some((game) => noteErrorRef.current.has(game.id))) throw new Error('note')
       const names = games.flatMap((game) => game.players.map((player) => player.name))
       const avatarSource = latestClub?.avatars ?? opened?.avatars
       const avatars = avatarSource ? avatarsFor(avatarSource, names) : undefined
@@ -1653,9 +1525,9 @@ export function App() {
     : displayedGame
   const activeComment = displayedGame && !isSharedView ? commentDrafts.get(displayedGame.id) : undefined
   const posting = Boolean(activeComment && pendingNoteOps.current.some((op) => op.patch.gameComment?.id === activeComment.id))
-  const displayedNoteError = displayedGame && !isSharedView
-    ? noteErrors[displayedGame.id]?.comment ?? ''
-    : ''
+  const failures = displayedGame && !isSharedView ? Array.from(noteErrors.get(displayedGame.id)?.values() ?? []) : []
+  const failedComment = activeComment && failures.find((patch) => patch.gameComment?.id === activeComment.id)
+  const failedRemovals = failures.filter((patch) => patch.comment === null || patch.gameComment?.text === null)
   const gameBuyIns = displayedGame?.players.reduce((total, player) => total + player.buyIns, 0) ?? 0
   const gameTotal = displayedGame?.players.reduce((total, player) => total + player.net, 0) ?? 0
   const gameTotalTone = gameTotal > 0 ? 'up' : gameTotal < 0 ? 'down' : 'even'
@@ -1808,7 +1680,9 @@ export function App() {
                 player={player}
                 avatar={photoFor(player.name)}
                 readOnly={isSharedView}
-                onRetryScore={(score) => queueGameNote(displayedGame.id, { vibe: { name: player.name, score } })}
+                failures={failures}
+                onRetry={(patch) => queueGameNote(displayedGame.id, patch)}
+                onDismiss={(patch) => clearNoteFailure(displayedGame.id, patch)}
                 score={isSharedView ? (
                   <span className={player.vibe === undefined ? 'vibe-score is-empty' : 'vibe-score'}>{player.vibe ?? '—'}</span>
                 ) : (
@@ -1819,10 +1693,8 @@ export function App() {
                     committers={vibeCommitters}
                   />
                 )}
-                error={isSharedView ? undefined : noteErrors[displayedGame.id]}
-                onAdd={(text, id) => addPlayerRemark(player.name, text, id)}
+                onAdd={(text) => addPlayerRemark(player.name, text)}
                 onRemove={(id) => removePlayerRemark(player.name, id)}
-                onRestore={() => clearRemarkRestore((liveGame ?? displayedGame).id, player.name)}
                 committers={remarkCommitters}
               />
             ))}
@@ -1873,13 +1745,20 @@ export function App() {
                     value={posting ? '' : activeComment?.text ?? ''}
                     onChange={(event) => {
                       const text = event.target.value
-                      const id = activeComment && !noteErrors[liveGame.id]?.comment ? activeComment.id : newId()
+                      const id = activeComment && !failedComment ? activeComment.id : newId()
+                      if (failedComment) clearNoteFailure(liveGame.id, failedComment)
                       setCommentDrafts((drafts) => new Map(drafts).set(liveGame.id, { id, text }))
-                      setGameNoteError(liveGame.id, 'comment', '')
                     }}
                     onBlur={commitComment}
                   />
-                  {displayedNoteError ? <p className="share-note" role="alert">{displayedNoteError}</p> : null}
+                  {failedComment && <p className="share-note" role="alert">Could not save. Try again.</p>}
+                  {failedRemovals.map((patch) => (
+                    <div className="share-note" role="alert" key={noteKey(patch)}>
+                      Could not remove comment.{' '}
+                      <button type="button" className="nav-link" onClick={() => queueGameNote(liveGame.id, patch)}>Retry</button>
+                      <button type="button" className="nav-link" onClick={() => clearNoteFailure(liveGame.id, patch)}>Dismiss</button>
+                    </div>
+                  ))}
                   <button type="submit" className="nav-link" disabled={posting || !activeComment?.text.trim()}>
                     {posting ? 'Posting…' : 'Add comment'}
                   </button>

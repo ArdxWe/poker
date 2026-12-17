@@ -2129,9 +2129,15 @@ button.hand-name:is(:hover, :focus-visible, [aria-expanded='true']) {
   border-color: var(--felt);
 }
 
-.hand li > .share-note {
+.history .share-note[role='alert'] {
   color: var(--danger);
   font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.player-remarks .share-note p {
+  margin: 0.25rem 0;
+  color: var(--ink);
 }
 
 .game-comments {
