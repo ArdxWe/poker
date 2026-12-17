@@ -1296,6 +1296,7 @@ export function App() {
 
   function shareOpenGame() {
     if (!openGame) return
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     commitComment()
     copyGameShare(openGame, 'open')
   }
