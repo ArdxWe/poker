@@ -305,6 +305,7 @@ function HandRow({
         <p className="share-note" role="alert">
           {failedScore.vibe.score === null ? 'Could not clear Aggro.' : `Could not save Aggro ${failedScore.vibe.score}.`}{' '}
           <button className="nav-link" type="button" onClick={() => onRetry(failedScore)}>Retry</button>
+          <button className="nav-link" type="button" onClick={() => onDismiss(failedScore)}>Dismiss</button>
         </p>
       )}
       {!expanded && failedRemarks.length > 0 && (
@@ -1094,6 +1095,16 @@ export function App() {
     updateNoteFailures(gameId, failures)
   }
 
+  function pendingNote(gameId: string, patch: GameNotePatch) {
+    const key = noteKey(patch)
+    return pendingNoteOps.current.some((op) => op.gameId === gameId && noteKey(op.patch) === key)
+  }
+
+  function retryNote(gameId: string, patch: GameNotePatch) {
+    if (noteErrorRef.current.get(gameId)?.get(noteKey(patch)) !== patch || pendingNote(gameId, patch)) return
+    queueGameNote(gameId, patch)
+  }
+
   function reportNoteFailure(gameId: string, patch: GameNotePatch) {
     const failures = new Map(noteErrorRef.current.get(gameId))
     failures.set(noteKey(patch), patch)
@@ -1525,7 +1536,10 @@ export function App() {
     : displayedGame
   const activeComment = displayedGame && !isSharedView ? commentDrafts.get(displayedGame.id) : undefined
   const posting = Boolean(activeComment && pendingNoteOps.current.some((op) => op.patch.gameComment?.id === activeComment.id))
-  const failures = displayedGame && !isSharedView ? Array.from(noteErrors.get(displayedGame.id)?.values() ?? []) : []
+  const failures = displayedGame && !isSharedView
+    ? Array.from(noteErrors.get(displayedGame.id)?.values() ?? []).filter((patch) => !pendingNote(displayedGame.id, patch))
+    : []
+  const unsavedGames = !isSharedView && !displayedGame ? club.filter((game) => noteErrors.has(game.id)) : []
   const failedComment = activeComment && failures.find((patch) => patch.gameComment?.id === activeComment.id)
   const failedRemovals = failures.filter((patch) => patch.comment === null || patch.gameComment?.text === null)
   const gameBuyIns = displayedGame?.players.reduce((total, player) => total + player.buyIns, 0) ?? 0
@@ -1681,7 +1695,7 @@ export function App() {
                 avatar={photoFor(player.name)}
                 readOnly={isSharedView}
                 failures={failures}
-                onRetry={(patch) => queueGameNote(displayedGame.id, patch)}
+                onRetry={(patch) => retryNote(displayedGame.id, patch)}
                 onDismiss={(patch) => clearNoteFailure(displayedGame.id, patch)}
                 score={isSharedView ? (
                   <span className={player.vibe === undefined ? 'vibe-score is-empty' : 'vibe-score'}>{player.vibe ?? '—'}</span>
@@ -1755,7 +1769,7 @@ export function App() {
                   {failedRemovals.map((patch) => (
                     <div className="share-note" role="alert" key={noteKey(patch)}>
                       Could not remove comment.{' '}
-                      <button type="button" className="nav-link" onClick={() => queueGameNote(liveGame.id, patch)}>Retry</button>
+                      <button type="button" className="nav-link" onClick={() => retryNote(liveGame.id, patch)}>Retry</button>
                       <button type="button" className="nav-link" onClick={() => clearNoteFailure(liveGame.id, patch)}>Dismiss</button>
                     </div>
                   ))}
@@ -1866,6 +1880,16 @@ export function App() {
         </section>
       ) : page === 'club' || sharedClub ? (
         <section className="club">
+          {unsavedGames.length > 0 && (
+            <div className="board unsaved-games" role="alert">
+              <p>Some changes could not be saved. Open each game to review them before sharing.</p>
+              {unsavedGames.map((game) => (
+                <button type="button" className="nav-link" key={game.id} onClick={() => openGameDetail(game.id)}>
+                  {game.title || formatPlayedAt(game.playedAt)}
+                </button>
+              ))}
+            </div>
+          )}
           {!sharedClub && opened && offline ? (
             <p className="share-note">Could not reach the server. Showing the last saved games.</p>
           ) : null}
@@ -1953,6 +1977,7 @@ export function App() {
                         >
                           {game.title ? <span className="game-title">{game.title}</span> : null}
                           <PlayedAt playedAt={game.playedAt} />
+                          {!sharedClub && noteErrors.has(game.id) && <span className="unsaved-label">Unsaved changes</span>}
                         </button>
                         <button type="button" className="nav-link game-share" onClick={() => shareListedGame(game)}>
                           {shareLabel(game.id, 'Share')}
