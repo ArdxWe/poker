@@ -73,13 +73,28 @@ test('a share keeps every comment on a player', () => {
 
 test('a share url puts the token in the hash', () => {
   const url = buildShareUrl(sample, 'https://example.com', '/')
+  assert.ok(url)
   assert.match(url, /^https:\/\/example\.com\/#g=/)
   const token = url.split('#g=')[1]
   assert.deepEqual(decodeGameShare(token), sample)
 })
 
+test('a game with too many comments does not copy a link that cannot open', () => {
+  const remarks = Array.from({ length: 20 }, (_, index) => ({ id: `r${index}`, text: 'x'.repeat(140) }))
+  const players = Array.from({ length: 6 }, (_, index) => ({
+    name: `Player ${index}`,
+    buyIns: 1,
+    left: 100,
+    net: 0,
+    remarks,
+  }))
+  assert.equal(buildShareUrl({ ...sample, players }, 'https://example.com', '/'), null)
+})
+
 test('an inline game share can carry its club name and still decode as a game', () => {
-  const url = new URL(buildShareUrl({ ...sample, clubName: 'River House' }, 'https://example.com', '/'))
+  const shareUrl = buildShareUrl({ ...sample, clubName: 'River House' }, 'https://example.com', '/')
+  assert.ok(shareUrl)
+  const url = new URL(shareUrl)
   const token = readShareTokenFromLocation(url)
   assert.ok(token)
   assert.deepEqual(decodeGameShareSnapshot(token), { game: sample, clubName: 'River House' })
@@ -129,11 +144,14 @@ test('a club round-trips through a share token', () => {
 test('an inline share keeps player photos when they fit', () => {
   const jpeg = `data:image/jpeg;base64,${'A'.repeat(80)}`
   const gameUrl = buildShareUrl({ ...sample, clubName: 'River House', avatars: { alex: jpeg } }, 'https://example.com', '/')
+  assert.ok(gameUrl)
   const gameToken = readShareTokenFromLocation(new URL(gameUrl))
   assert.ok(gameToken)
   assert.deepEqual(decodeGameShareSnapshot(gameToken), { game: sample, clubName: 'River House', avatars: { alex: jpeg } })
   const bulky = `data:image/jpeg;base64,${'A'.repeat(20_000)}`
-  const bulkyToken = buildShareUrl({ ...sample, avatars: { alex: bulky } }, 'https://example.com', '/').split('#g=')[1]
+  const bulkyUrl = buildShareUrl({ ...sample, avatars: { alex: bulky } }, 'https://example.com', '/')
+  assert.ok(bulkyUrl)
+  const bulkyToken = bulkyUrl.split('#g=')[1]
   assert.ok(bulkyToken.length <= 12_000)
   assert.deepEqual(decodeGameShare(bulkyToken), sample)
   assert.equal(decodeGameShareSnapshot(bulkyToken)?.avatars, undefined)

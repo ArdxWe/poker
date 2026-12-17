@@ -190,8 +190,10 @@ export function buildShareUrl(
   game: Game & ShareContext & { avatars?: AvatarMap },
   origin = window.location.origin,
   pathname = window.location.pathname,
-): string {
-  return `${origin}${pathname}#g=${encodeGameShare(game)}`
+): string | null {
+  const token = encodeGameShare(game)
+  if (token.length > GAME_TOKEN_LIMIT) return null
+  return `${origin}${pathname}#g=${token}`
 }
 
 export function buildShortShareUrl(

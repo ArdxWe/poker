@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import type { Game } from '../ledger.ts'
+import { PLAYER_REMARK_CAP, type Game } from '../ledger.ts'
 import { buildClubShareUrl } from '../share.ts'
 import { createFileClubStore } from './fileStore.ts'
 import { SHARE_PREFIX, createMemoryClubStore, handleClubApiRequest, handleClubRequest, type ClubStore } from './ledger.ts'
@@ -240,6 +240,43 @@ test('overlapping comments on one player both stay', async () => {
   if (!refreshed.ok) return
   const remarks = refreshed.club.games[0]?.players[0]?.remarks ?? []
   assert.deepEqual(remarks.map((remark) => remark.text).sort(), ['First', 'Second'])
+})
+
+test('a comment past the cap is rejected and the saved lines stay', async () => {
+  const store = createMemoryClubStore()
+  const created = await handleClubRequest(store, { op: 'create', name: 'Cap', readPassword: 'notes6', games: [sample] })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+  for (let index = 0; index < PLAYER_REMARK_CAP; index += 1) {
+    const saved = await handleClubRequest(store, {
+      op: 'updateNotes',
+      token: created.token,
+      gameId: sample.id,
+      patch: { remark: { name: 'Alex', id: `r${index}`, text: `Line ${index}` } },
+    })
+    assert.equal(saved.ok, true)
+  }
+  const overflow = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: sample.id,
+    patch: { remark: { name: 'Alex', id: 'overflow', text: 'One more' } },
+  })
+  assert.deepEqual(overflow, { ok: false, reason: 'failed' })
+  const replayed = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: sample.id,
+    patch: { remark: { name: 'Alex', id: 'r0', text: 'Line 0' } },
+  })
+  assert.equal(replayed.ok, true)
+  const refreshed = await handleClubRequest(store, { op: 'refresh', token: created.token })
+  assert.equal(refreshed.ok, true)
+  if (!refreshed.ok) return
+  const remarks = refreshed.club.games[0]?.players[0]?.remarks ?? []
+  assert.equal(remarks.length, PLAYER_REMARK_CAP)
+  assert.equal(remarks.some((remark) => remark.id === 'overflow'), false)
+  assert.equal(remarks[0]?.text, 'Line 0')
 })
 
 test('a note write that loses the race does not restore a deleted game', async () => {

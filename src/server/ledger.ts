@@ -269,7 +269,14 @@ async function writeNote(
     }
     const existing = readStoredGame(parsed)
     if (!existing || existing.id !== gameId) return { ok: false, reason: 'missing' }
-    const next = JSON.stringify(applyGameNotePatch(existing, patch))
+    const updated = applyGameNotePatch(existing, patch)
+    if (patch.remark && patch.remark.text !== null) {
+      const keyName = patch.remark.name.trim().toLocaleLowerCase()
+      const player = updated.players.find((item) => item.name.trim().toLocaleLowerCase() === keyName)
+      const landed = player?.remarks?.some((item) => item.id === patch.remark?.id)
+      if (!landed) return { ok: false, reason: 'failed' }
+    }
+    const next = JSON.stringify(updated)
     if (next === raw || await store.replace(key, raw, next)) return { ok: true }
   }
   return { ok: false, reason: 'failed' }
