@@ -1070,7 +1070,18 @@ export function App() {
       if (!isCurrentRemoval()) return
       try {
         const removed = await clubClient.deleteGame(opened, id, '')
-        if (!isCurrentRemoval()) return
+        if (!isCurrentRemoval()) {
+          if (removed.ok && activeClubId.current === clubId) {
+            clearCommentDraft(id)
+            clearNoteFailure(id)
+            setOpened((current) => {
+              if (!current || current.id !== clubId || !current.games.some((game) => game.id === id)) return current
+              return { ...current, games: current.games.filter((game) => game.id !== id) }
+            })
+            setOpenGameId((current) => current === id ? null : current)
+          }
+          return
+        }
         if (!removed.ok) {
           failRemoval()
           return
