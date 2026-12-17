@@ -1,17 +1,28 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { avatarInitials, avatarKey, avatarsFor, isAvatarImage, readAvatarFile } from './avatar'
 import {
+  applyGameNotePatch,
   chipsLeft,
   formatAmount,
   formatSigned,
+  GAME_COMMENT_LIMIT,
   newId,
+  PLAYER_REMARK_CAP,
+  PLAYER_REMARK_LIMIT,
   playerNet,
   playersByNet,
+  readGameComment,
+  readPlayerRemarkText,
   recordGame,
   standings,
   summarize,
+  VIBE_MAX,
+  VIBE_MIN,
   wholeNumber,
+  type CommentEntry,
   type Game,
+  type GameNotePatch,
+  type GamePlayer,
   type Session,
 } from './ledger'
 import {
@@ -41,6 +52,7 @@ import {
   pendingPassword,
   readShortClubShare,
   readShortGameShare,
+  saveGameNotes,
   savePlayerAvatar,
   type CreateShareInput,
 } from './serverClient'
@@ -69,6 +81,265 @@ function formatPlayedAt(playedAt: string) {
   const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   const clock = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   return `${day}, ${clock}`
+}
+
+type PendingNoteOp = {
+  id: number
+  clubId: string
+  gameId: string
+  patch: GameNotePatch
+}
+
+type NoteFailures = Map<string, Map<string, GameNotePatch>>
+
+// A score replaces a player's score, but each comment has an independent identity.
+function noteKey(patch: GameNotePatch): string {
+  if (patch.vibe) return JSON.stringify(['vibe', patch.vibe.name.trim().toLocaleLowerCase()])
+  if (patch.remark) return JSON.stringify(['remark', patch.remark.name.trim().toLocaleLowerCase(), patch.remark.id])
+  return JSON.stringify(['comment', patch.gameComment?.id])
+}
+
+function VibeField({
+  name,
+  score,
+  onScore,
+  committers,
+}: {
+  name: string
+  score: number | undefined
+  onScore: (score: number | null) => void
+  committers: RefObject<Set<() => void>>
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const draftRef = useRef<string | null>(null)
+  draftRef.current = draft
+  const shown = draft ?? (score === undefined ? '' : String(score))
+
+  function commit(raw: string) {
+    draftRef.current = null
+    setDraft(null)
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      if (score !== undefined) onScore(null)
+      return
+    }
+    if (!/^\d{1,3}$/.test(trimmed)) return
+    const next = Number(trimmed)
+    if (next < VIBE_MIN || next > VIBE_MAX || next === score) return
+    onScore(next)
+  }
+
+  const commitRef = useRef(() => {})
+  commitRef.current = () => {
+    if (draftRef.current !== null) commit(draftRef.current)
+  }
+
+  useEffect(() => {
+    const set = committers.current
+    const flush = () => commitRef.current()
+    set.add(flush)
+    return () => {
+      set.delete(flush)
+    }
+  }, [committers])
+
+  return (
+    <input
+      className="vibe-score"
+      inputMode="numeric"
+      aria-label={`Aggro for ${name}`}
+      placeholder="—"
+      size={3}
+      maxLength={3}
+      value={shown}
+      onChange={(event) => {
+        const next = event.target.value.replace(/\D/g, '').slice(0, 3)
+        draftRef.current = next
+        setDraft(next)
+      }}
+      onBlur={(event) => commit(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
+}
+
+function RemarkComposer({
+  name,
+  onAdd,
+  committers,
+}: {
+  name: string
+  onAdd: (text: string) => void
+  committers: RefObject<Set<() => void>>
+}) {
+  const [draft, setDraft] = useState('')
+  const draftRef = useRef('')
+
+  function commit() {
+    const text = readPlayerRemarkText(draftRef.current)
+    if (!text) return
+    draftRef.current = ''
+    setDraft('')
+    onAdd(text)
+  }
+
+  const commitRef = useRef(commit)
+  commitRef.current = commit
+
+  useEffect(() => {
+    const set = committers.current
+    const flush = () => commitRef.current()
+    set.add(flush)
+    return () => {
+      set.delete(flush)
+    }
+  }, [committers])
+
+  return (
+    <input
+      className="player-remark-input"
+      aria-label={`Comment on ${name}`}
+      placeholder="Add a comment"
+      maxLength={PLAYER_REMARK_LIMIT}
+      value={draft}
+      onChange={(event) => {
+        const next = event.target.value.slice(0, PLAYER_REMARK_LIMIT)
+        draftRef.current = next
+        setDraft(next)
+      }}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          commit()
+        }
+      }}
+    />
+  )
+}
+
+function CommentRow({ entry, removeLabel, onRemove }: {
+  entry: Pick<CommentEntry, 'text' | 'createdAt'>
+  removeLabel: string
+  onRemove?: () => void
+}) {
+  return (
+    <div className="comment-row">
+      <p>{entry.text}</p>
+      {entry.createdAt && (
+        <time dateTime={entry.createdAt} title={new Date(entry.createdAt).toLocaleString()}>
+          {formatPlayedAt(entry.createdAt)}
+        </time>
+      )}
+      {onRemove && (
+        <button type="button" aria-label={removeLabel} onClick={onRemove}>×</button>
+      )}
+    </div>
+  )
+}
+
+function HandRow({
+  player,
+  avatar,
+  score,
+  onRetry,
+  onDismiss,
+  readOnly,
+  failures,
+  onAdd,
+  onRemove,
+  committers,
+}: {
+  player: GamePlayer
+  avatar?: string
+  score: ReactNode
+  onRetry: (patch: GameNotePatch) => void
+  onDismiss: (patch: GameNotePatch) => void
+  readOnly: boolean
+  failures: GameNotePatch[]
+  onAdd: (text: string) => void
+  onRemove: (id: string) => void
+  committers: RefObject<Set<() => void>>
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const panelId = useId()
+  const remarks = player.remarks ?? []
+  const canExpand = !readOnly || remarks.length > 0
+  const tone = player.net > 0 ? 'up' : player.net < 0 ? 'down' : 'even'
+  const key = player.name.trim().toLocaleLowerCase()
+  const failedScore = failures.find((patch) => patch.vibe?.name.trim().toLocaleLowerCase() === key)
+  const failedRemarks = failures.filter((patch) => patch.remark?.name.trim().toLocaleLowerCase() === key)
+  const label = (
+    <>
+      <PlayerAvatar name={player.name} src={avatar} />
+      <span className="player-label-text">{player.name}</span>
+    </>
+  )
+  return (
+    <li>
+      <div className="hand-line">
+        {canExpand ? (
+          <button
+            type="button"
+            className="hand-name"
+            title={`${player.name} · ${expanded ? 'Hide comments' : remarks.length ? 'View comments' : 'Add a comment'}`}
+            data-has-remarks={remarks.length > 0 || undefined}
+            aria-label={`${player.name}, ${remarks.length} ${remarks.length === 1 ? 'comment' : 'comments'}`}
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            {label}
+          </button>
+        ) : (
+          <span className="hand-name" title={player.name}>{label}</span>
+        )}
+        <span className="hand-qty">{player.buyIns}</span>
+        <span className="hand-qty">{formatAmount(player.left)}</span>
+        <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
+        {score}
+      </div>
+      {failedScore?.vibe && (
+        <p className="share-note" role="alert">
+          {failedScore.vibe.score === null ? 'Could not clear Aggro.' : `Could not save Aggro ${failedScore.vibe.score}.`}{' '}
+          <button className="nav-link" type="button" onClick={() => onRetry(failedScore)}>Retry</button>
+          <button className="nav-link" type="button" onClick={() => onDismiss(failedScore)}>Dismiss</button>
+        </p>
+      )}
+      {!expanded && failedRemarks.length > 0 && (
+        <p className="share-note" role="alert">Could not save comments. Open to retry.</p>
+      )}
+      {canExpand && (
+        <div id={panelId} className="player-remarks" hidden={!expanded}>
+          {remarks.map((remark) => (
+            <CommentRow
+              key={remark.id}
+              entry={remark}
+              removeLabel={`Remove comment on ${player.name}`}
+              onRemove={readOnly ? undefined : () => onRemove(remark.id)}
+            />
+          ))}
+          {failedRemarks.map((patch) => (
+            <div key={noteKey(patch)} className="share-note" role="alert">
+              {patch.remark?.text ? <p>{patch.remark.text}</p> : null}
+              {patch.remark?.text ? 'Could not save.' : 'Could not remove comment.'}{' '}
+              <button className="nav-link" type="button" onClick={() => onRetry(patch)}>Retry</button>
+              <button className="nav-link" type="button" onClick={() => onDismiss(patch)}>Dismiss</button>
+            </div>
+          ))}
+          {readOnly || remarks.length >= PLAYER_REMARK_CAP ? null : (
+            <RemarkComposer
+              name={player.name}
+              onAdd={onAdd}
+              committers={committers}
+            />
+          )}
+        </div>
+      )}
+    </li>
+  )
 }
 
 function PlayerAvatar({ name, src }: { name: string; src?: string }) {
@@ -235,6 +506,8 @@ export function App() {
   const [sharedView, setSharedView] = useState<SharedView | null>(readSharedView)
   const [openSharedGameId, setOpenSharedGameId] = useState<string | null>(null)
   const [confirmingGameId, setConfirmingGameId] = useState<string | null>(null)
+  const [removingGameId, setRemovingGameId] = useState<string | null>(null)
+  const [removeError, setRemoveError] = useState('')
   const [shareFlash, setShareFlash] = useState('')
   const [shareFlashFor, setShareFlashFor] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -272,11 +545,15 @@ export function App() {
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
   const [savedGameId, setSavedGameId] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [commentDrafts, setCommentDrafts] = useState(new Map<string, { id: string; text: string }>())
+  const [noteErrors, setNoteErrors] = useState<NoteFailures>(() => new Map())
+  const [noteTick, setNoteTick] = useState(0)
   const pageHeading = useRef<HTMLHeadingElement>(null)
   const previousScreen = useRef<string | null>(null)
   const clubScroll = useRef(0)
   const historyReturnGame = useRef<string | null>(null)
   const activeClubId = useRef(opened?.id ?? null)
+  const openedRef = useRef(opened)
   const savingGame = useRef(false)
   const submittingDoor = useRef(false)
   const pendingRecords = useRef(new Map<string, { id: string; playedAt: string }>())
@@ -285,9 +562,19 @@ export function App() {
   const failedAvatarSaves = useRef(new Map<string, string>())
   const openGameIdRef = useRef<string | null>(null)
   const openSharedGameIdRef = useRef<string | null>(null)
+  const removingGameIdRef = useRef<string | null>(null)
+  const removeErrorRef = useRef('')
+  const removeSeq = useRef(0)
+  const vibeCommitters = useRef(new Set<() => void>())
+  const remarkCommitters = useRef(new Set<() => void>())
+  const pendingNoteOps = useRef<PendingNoteOp[]>([])
+  const noteOpSeq = useRef(0)
+  const noteQueue = useRef(Promise.resolve())
+  const noteErrorRef = useRef(noteErrors)
   const leavingShare = useRef(false)
   const appliedOwnedHistory = useRef(false)
   const appliedSharedHistory = useRef(false)
+  openedRef.current = opened
 
   useEffect(() => {
     if (draft.clubId) saveSession(draft.clubId, draft.session, draft.adoptLegacy)
@@ -338,6 +625,8 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [opened])
 
+  const flushBeforeNavigation = useEffectEvent(flushGameDrafts)
+
   useEffect(() => {
     const scrollRestoration = window.history.scrollRestoration
     window.history.scrollRestoration = 'manual'
@@ -346,9 +635,10 @@ export function App() {
       historyReturnGame.current = null
       setSharedView(readSharedView())
       setOpenSharedGameId(null)
-      setConfirmingGameId(null)
+      clearConfirmingGame()
     }
     function onPopState() {
+      flushBeforeNavigation()
       if (leavingShare.current) {
         leavingShare.current = false
         showClub()
@@ -357,7 +647,7 @@ export function App() {
       const id = historyGameId()
       if (id) {
         setShareFlash('')
-        setConfirmingGameId(null)
+        clearConfirmingGame()
         if (locationSharesClub()) {
           setOpenSharedGameId(id)
           setOpenGameId(null)
@@ -376,7 +666,7 @@ export function App() {
       setOpenGameId(null)
       setOpenSharedGameId(null)
       setShareFlash('')
-      setConfirmingGameId(null)
+      if (!removeErrorRef.current) clearConfirmingGame()
       setHistoryOpen(true)
       setPage('club')
     }
@@ -435,6 +725,8 @@ export function App() {
   const sharedClubGame = sharedClub?.find((game) => game.id === openSharedGameId) ?? null
   openGameIdRef.current = openGameId
   openSharedGameIdRef.current = openSharedGameId
+  removingGameIdRef.current = removingGameId
+  removeErrorRef.current = removeError
   const shownClub = sharedClub ?? club
   const ranks = standings(shownClub)
   const roster = standings(club).map((row) => row.name)
@@ -466,6 +758,16 @@ export function App() {
       setEditingPlayerId(null)
       setSavedGameId(null)
       setWriteError('')
+      setCommentDrafts(new Map())
+      noteErrorRef.current = new Map()
+      setNoteErrors(noteErrorRef.current)
+      pendingNoteOps.current = []
+      setConfirmingGameId(null)
+      removeErrorRef.current = ''
+      setRemoveError('')
+      removingGameIdRef.current = null
+      setRemovingGameId(null)
+      removeSeq.current += 1
       draftPick.current += 1
       draftPhoto.current = null
       failedAvatarSaves.current.clear()
@@ -741,22 +1043,206 @@ export function App() {
     }
   }
 
-  async function removeGame(id: string) {
-    if (opened) {
-      const removed = await clubClient.deleteGame(opened, id, '')
-      if (activeClubId.current !== opened.id) return
-      if (!removed.ok) {
-        setWriteError('Could not remove that game.')
-        return
-      }
-      setOpened(removed.club)
-      setOffline(false)
-    } else {
-      return
-    }
-    setWriteError('')
+  function clearConfirmingGame() {
+    if (removingGameIdRef.current) return
     setConfirmingGameId(null)
-    if (openGameId === id) setOpenGameId(null)
+    removeErrorRef.current = ''
+    setRemoveError('')
+  }
+
+  function removeGame(id: string) {
+    if (!opened || removingGameIdRef.current) return
+    const clubId = opened.id
+    const removal = ++removeSeq.current
+    removingGameIdRef.current = id
+    setRemovingGameId(id)
+    removeErrorRef.current = ''
+    setRemoveError('')
+    const isCurrentRemoval = () => activeClubId.current === clubId && removeSeq.current === removal
+    const failRemoval = () => {
+      setConfirmingGameId(id)
+      setHistoryOpen(true)
+      removeErrorRef.current = 'Could not remove that game.'
+      setRemoveError('Could not remove that game.')
+    }
+    // Serialize deletion with note writes. A failed delete must leave retryable edits intact.
+    noteQueue.current = noteQueue.current.then(async () => {
+      if (!isCurrentRemoval()) return
+      try {
+        const removed = await clubClient.deleteGame(opened, id, '')
+        if (!isCurrentRemoval()) {
+          if (removed.ok && activeClubId.current === clubId) {
+            clearCommentDraft(id)
+            clearNoteFailure(id)
+            setOpened((current) => {
+              if (!current || current.id !== clubId || !current.games.some((game) => game.id === id)) return current
+              return { ...current, games: current.games.filter((game) => game.id !== id) }
+            })
+            setOpenGameId((current) => current === id ? null : current)
+          }
+          return
+        }
+        if (!removed.ok) {
+          failRemoval()
+          return
+        }
+        clearCommentDraft(id)
+        clearNoteFailure(id)
+        setOpened(removed.club)
+        setOffline(false)
+        setConfirmingGameId((current) => current === id ? null : current)
+        setOpenGameId((current) => current === id ? null : current)
+      } catch {
+        if (isCurrentRemoval()) failRemoval()
+      } finally {
+        if (isCurrentRemoval()) {
+          removingGameIdRef.current = null
+          setRemovingGameId(null)
+        }
+      }
+    })
+  }
+
+  function withPendingNotes(game: Game): Game {
+    let next = game
+    for (const op of pendingNoteOps.current) {
+      if (op.clubId === activeClubId.current && op.gameId === game.id) {
+        next = applyGameNotePatch(next, op.patch)
+      }
+    }
+    return next
+  }
+
+  function editableGame(): Game | null {
+    return openGame ? withPendingNotes(openGame) : null
+  }
+
+  function updateNoteFailures(gameId: string, failures: Map<string, GameNotePatch>) {
+    const next = new Map(noteErrorRef.current)
+    if (failures.size) next.set(gameId, failures)
+    else next.delete(gameId)
+    noteErrorRef.current = next
+    setNoteErrors(next)
+  }
+
+  function clearNoteFailure(gameId: string, patch?: GameNotePatch) {
+    const current = noteErrorRef.current.get(gameId)
+    if (!current) return
+    const failures = patch ? new Map(current) : new Map<string, GameNotePatch>()
+    if (patch && !failures.delete(noteKey(patch))) return
+    updateNoteFailures(gameId, failures)
+  }
+
+  function pendingNote(gameId: string, patch: GameNotePatch) {
+    const key = noteKey(patch)
+    return pendingNoteOps.current.some((op) => op.gameId === gameId && noteKey(op.patch) === key)
+  }
+
+  function retryNote(gameId: string, patch: GameNotePatch) {
+    if (noteErrorRef.current.get(gameId)?.get(noteKey(patch)) !== patch || pendingNote(gameId, patch)) return
+    queueGameNote(gameId, patch)
+  }
+
+  function reportNoteFailure(gameId: string, patch: GameNotePatch) {
+    const failures = new Map(noteErrorRef.current.get(gameId))
+    failures.set(noteKey(patch), patch)
+    updateNoteFailures(gameId, failures)
+  }
+
+  function clearCommentDraft(gameId: string, savedId?: string) {
+    setCommentDrafts((drafts) => {
+      if (!drafts.has(gameId) || (savedId && drafts.get(gameId)?.id !== savedId)) return drafts
+      const next = new Map(drafts)
+      next.delete(gameId)
+      return next
+    })
+  }
+
+  function queueGameNote(gameId: string, patch: GameNotePatch) {
+    const club = opened
+    if (!club) return
+    const clubId = club.id
+    const op: PendingNoteOp = { id: ++noteOpSeq.current, clubId, gameId, patch }
+    pendingNoteOps.current = [...pendingNoteOps.current, op]
+    setNoteTick((tick) => tick + 1)
+    noteQueue.current = noteQueue.current.then(async () => {
+      try {
+        if (activeClubId.current !== clubId) return
+        const saved = await saveGameNotes(gameId, patch)
+        if (activeClubId.current !== clubId) return
+        if (!saved.ok) {
+          if (saved.reason === 'missing') {
+            clearNoteFailure(gameId)
+            clearCommentDraft(gameId)
+          } else {
+            reportNoteFailure(gameId, patch)
+          }
+          return
+        }
+        clearNoteFailure(gameId, patch)
+        if (patch.gameComment?.text) clearCommentDraft(gameId, patch.gameComment.id)
+        if (saved.stale) {
+          setOpened((current) => {
+            if (!current || current.id !== clubId) return current
+            return {
+              ...current,
+              games: current.games.map((game) => (game.id === gameId ? applyGameNotePatch(game, patch) : game)),
+            }
+          })
+        } else {
+          setOpened((current) => (current && current.id === clubId ? saved.club : current))
+        }
+        setOffline(false)
+      } catch {
+        if (activeClubId.current === clubId) {
+          reportNoteFailure(gameId, patch)
+        }
+      } finally {
+        pendingNoteOps.current = pendingNoteOps.current.filter((item) => item.id !== op.id)
+        setNoteTick((tick) => tick + 1)
+      }
+    })
+  }
+
+  function setPlayerVibe(name: string, score: number | null) {
+    const current = editableGame()
+    if (!current) return
+    const key = name.trim().toLocaleLowerCase()
+    const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
+    if (!target || target.vibe === score || (score === null && target.vibe === undefined)) return
+    queueGameNote(current.id, { vibe: { name: target.name, score } })
+  }
+
+  function addPlayerRemark(name: string, text: string) {
+    const current = editableGame()
+    if (!current) return
+    const key = name.trim().toLocaleLowerCase()
+    const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
+    const cleaned = readPlayerRemarkText(text)
+    if (!target || !cleaned || (target.remarks?.length ?? 0) >= PLAYER_REMARK_CAP) return
+    queueGameNote(current.id, {
+      remark: { name: target.name, id: newId(), text: cleaned, createdAt: new Date().toISOString() },
+    })
+  }
+
+  function removePlayerRemark(name: string, id: string) {
+    const current = editableGame()
+    if (!current) return
+    const key = name.trim().toLocaleLowerCase()
+    const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
+    if (!target?.remarks?.some((remark) => remark.id === id)) return
+    queueGameNote(current.id, { remark: { name: target.name, id, text: null } })
+  }
+
+  function commitComment() {
+    if (!openGame) return
+    const gameId = openGame.id
+    const draft = commentDrafts.get(gameId)
+    if (!draft) return
+    const { id } = draft
+    const text = readGameComment(draft.text)
+    if (!text || pendingNoteOps.current.some((op) => op.patch.gameComment?.id === id)) return
+    queueGameNote(gameId, { gameComment: { id, text, createdAt: new Date().toISOString() } })
   }
 
   async function submitClubDoor(event: FormEvent) {
@@ -871,7 +1357,7 @@ export function App() {
     setPage('club')
     setOpenGameId(null)
     setHistoryOpen(false)
-    setConfirmingGameId(null)
+    clearConfirmingGame()
     setShareFlash('')
   }
 
@@ -918,7 +1404,7 @@ export function App() {
   function openGameDetail(id: string, returnScroll?: number) {
     clubScroll.current = returnScroll ?? window.scrollY
     historyReturnGame.current = returnScroll === undefined ? id : null
-    setConfirmingGameId(null)
+    clearConfirmingGame()
     if (sharedClub) {
       setOpenSharedGameId(id)
     } else {
@@ -945,10 +1431,11 @@ export function App() {
       window.history.back()
       return
     }
+    flushGameDrafts()
     setOpenGameId(null)
     setOpenSharedGameId(null)
     setShareFlash('')
-    setConfirmingGameId(null)
+    if (!removeErrorRef.current) clearConfirmingGame()
     setHistoryOpen(true)
   }
 
@@ -1003,30 +1490,78 @@ export function App() {
   function copyGameShare(game: Game, flashFor: string) {
     const clubName = sharedClub ? sharedClubName : opened?.name
     const source = sharedView?.status === 'ready' ? sharedView.avatars : opened?.avatars
-    const avatars = source ? avatarsFor(source, game.players.map((player) => player.name)) : undefined
-    const inlineLink = () => buildShareUrl({
-      ...game,
-      clubName,
-      ...(avatars && Object.keys(avatars).length > 0 ? { avatars } : {}),
-    })
-    const url = sharedClub ? inlineLink() : shareLink({ op: 'shareGame', gameId: game.id }, inlineLink)
+    if (sharedClub) {
+      const avatars = source ? avatarsFor(source, game.players.map((player) => player.name)) : undefined
+      const url = buildShareUrl({
+        ...game,
+        clubName,
+        ...(avatars && Object.keys(avatars).length > 0 ? { avatars } : {}),
+      })
+      if (!url) {
+        setShareFlashFor(flashFor)
+        setShareFlash('Try again')
+        return
+      }
+      void copyShareLink(url, flashFor)
+      return
+    }
+    const fallbackGame = withPendingNotes(game)
+    const clubId = activeClubId.current
+    const url = (async () => {
+      await noteQueue.current.catch(() => undefined)
+      if (!clubId || activeClubId.current !== clubId) throw new Error('Club changed')
+      if (noteErrorRef.current.has(game.id)) throw new Error('note')
+      const cachedClub = clubClient.cached()
+      const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
+      const latestGame = latestClub?.games.find((item) => item.id === game.id)
+      const snapshotGame = latestGame ? withPendingNotes(latestGame) : fallbackGame
+      const avatarSource = latestClub?.avatars ?? source
+      const avatars = avatarSource ? avatarsFor(avatarSource, snapshotGame.players.map((player) => player.name)) : undefined
+      const inlineLink = () => buildShareUrl({
+        ...snapshotGame,
+        clubName: latestClub?.name ?? clubName,
+        ...(avatars && Object.keys(avatars).length > 0 ? { avatars } : {}),
+      })
+      return shareLink({ op: 'shareGame', gameId: game.id }, inlineLink)
+    })()
     void copyShareLink(url, flashFor)
   }
 
+  function flushGameDrafts() {
+    if (!openGame || sharedView) return
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    for (const flush of vibeCommitters.current) flush()
+    for (const flush of remarkCommitters.current) flush()
+    commitComment()
+  }
+
   function shareOpenGame() {
-    if (openGame) copyGameShare(openGame, 'open')
+    if (!openGame) return
+    flushGameDrafts()
+    copyGameShare(openGame, 'open')
   }
 
   function shareListedGame(game: Game) {
-    setConfirmingGameId(null)
+    clearConfirmingGame()
     copyGameShare(game, game.id)
   }
 
   function shareClub() {
-    setConfirmingGameId(null)
-    const names = club.flatMap((game) => game.players.map((player) => player.name))
-    const avatars = opened?.avatars ? avatarsFor(opened.avatars, names) : undefined
-    void copyShareLink(shareLink({ op: 'shareClub' }, () => buildClubShareUrl({ games: club, avatars })), 'club')
+    clearConfirmingGame()
+    const clubId = activeClubId.current
+    const url = (async () => {
+      await noteQueue.current.catch(() => undefined)
+      if (!clubId || activeClubId.current !== clubId) throw new Error('Club changed')
+      const cachedClub = clubClient.cached()
+      const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
+      const games = (latestClub?.games ?? club).map(withPendingNotes)
+      if (games.some((game) => noteErrorRef.current.has(game.id))) throw new Error('note')
+      const names = games.flatMap((game) => game.players.map((player) => player.name))
+      const avatarSource = latestClub?.avatars ?? opened?.avatars
+      const avatars = avatarSource ? avatarsFor(avatarSource, names) : undefined
+      return shareLink({ op: 'shareClub' }, () => buildClubShareUrl({ games, avatars }))
+    })()
+    void copyShareLink(url, 'club')
   }
 
   const isSharedView = sharedView !== null
@@ -1034,6 +1569,17 @@ export function App() {
   const showingDoor = !isSharedView && !showingPassword && askingPassword
   const viewingGame = !isSharedView && !showingPassword && !showingDoor && page === 'club'
   const displayedGame = sharedGame ?? sharedClubGame ?? (viewingGame ? openGame : null)
+  const liveGame = displayedGame && !isSharedView && noteTick >= 0
+    ? withPendingNotes(displayedGame)
+    : displayedGame
+  const activeComment = displayedGame && !isSharedView ? commentDrafts.get(displayedGame.id) : undefined
+  const posting = Boolean(activeComment && pendingNoteOps.current.some((op) => op.patch.gameComment?.id === activeComment.id))
+  const failures = displayedGame && !isSharedView
+    ? Array.from(noteErrors.get(displayedGame.id)?.values() ?? []).filter((patch) => !pendingNote(displayedGame.id, patch))
+    : []
+  const unsavedGames = !isSharedView && !displayedGame ? club.filter((game) => noteErrors.has(game.id)) : []
+  const failedComment = activeComment && failures.find((patch) => patch.gameComment?.id === activeComment.id)
+  const failedRemovals = failures.filter((patch) => patch.comment === null || patch.gameComment?.text === null)
   const gameBuyIns = displayedGame?.players.reduce((total, player) => total + player.buyIns, 0) ?? 0
   const gameTotal = displayedGame?.players.reduce((total, player) => total + player.net, 0) ?? 0
   const gameTotalTone = gameTotal > 0 ? 'up' : gameTotal < 0 ? 'down' : 'even'
@@ -1177,22 +1723,33 @@ export function App() {
             </span>
             <span>Left</span>
             <span>Net</span>
+            <span>Aggro</span>
           </div>
           <ul className="hand">
-            {playersByNet(displayedGame.players).map((player) => {
-              const tone = player.net > 0 ? 'up' : player.net < 0 ? 'down' : 'even'
-              return (
-                <li key={player.name.toLocaleLowerCase()}>
-                  <span className="hand-name" title={player.name}>
-                    <PlayerAvatar name={player.name} src={photoFor(player.name)} />
-                    <span className="player-label-text">{player.name}</span>
-                  </span>
-                  <span className="hand-qty">{player.buyIns}</span>
-                  <span className="hand-qty">{formatAmount(player.left)}</span>
-                  <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
-                </li>
-              )
-            })}
+            {playersByNet((liveGame ?? displayedGame).players).map((player) => (
+              <HandRow
+                key={player.name.toLocaleLowerCase()}
+                player={player}
+                avatar={photoFor(player.name)}
+                readOnly={isSharedView}
+                failures={failures}
+                onRetry={(patch) => retryNote(displayedGame.id, patch)}
+                onDismiss={(patch) => clearNoteFailure(displayedGame.id, patch)}
+                score={isSharedView ? (
+                  <span className={player.vibe === undefined ? 'vibe-score is-empty' : 'vibe-score'}>{player.vibe ?? '—'}</span>
+                ) : (
+                  <VibeField
+                    name={player.name}
+                    score={player.vibe}
+                    onScore={(score) => setPlayerVibe(player.name, score)}
+                    committers={vibeCommitters}
+                  />
+                )}
+                onAdd={(text) => addPlayerRemark(player.name, text)}
+                onRemove={(id) => removePlayerRemark(player.name, id)}
+                committers={remarkCommitters}
+              />
+            ))}
           </ul>
           <p className="hand-total">
             <span>Total</span>
@@ -1205,6 +1762,61 @@ export function App() {
             <p className="hand-when">
               <time dateTime={displayedGame.playedAt}>{formatPlayedAt(displayedGame.playedAt)}</time>
             </p>
+          ) : null}
+          {liveGame && (!isSharedView || liveGame.comment || liveGame.comments?.length) ? (
+            <section className="game-comments" aria-label="Game comments">
+              <h2>Comments</h2>
+              {liveGame.comment && (
+                <CommentRow
+                  entry={{ text: liveGame.comment }}
+                  removeLabel="Remove original game comment"
+                  onRemove={isSharedView ? undefined : () => queueGameNote(liveGame.id, { comment: null })}
+                />
+              )}
+              {liveGame.comments?.map((entry) => (
+                <CommentRow
+                  key={entry.id}
+                  entry={entry}
+                  removeLabel="Remove game comment"
+                  onRemove={isSharedView ? undefined : () => queueGameNote(liveGame.id, {
+                    gameComment: { id: entry.id, text: null },
+                  })}
+                />
+              ))}
+              {!isSharedView && (
+                <form onSubmit={(event) => {
+                  event.preventDefault()
+                  commitComment()
+                }}>
+                  <textarea
+                    aria-label="Add a game comment"
+                    rows={2}
+                    maxLength={GAME_COMMENT_LIMIT}
+                    placeholder="Add a comment about this game"
+                    readOnly={posting}
+                    value={posting ? '' : activeComment?.text ?? ''}
+                    onChange={(event) => {
+                      const text = event.target.value
+                      const id = activeComment && !failedComment ? activeComment.id : newId()
+                      if (failedComment) clearNoteFailure(liveGame.id, failedComment)
+                      setCommentDrafts((drafts) => new Map(drafts).set(liveGame.id, { id, text }))
+                    }}
+                    onBlur={commitComment}
+                  />
+                  {failedComment && <p className="share-note" role="alert">Could not save. Try again.</p>}
+                  {failedRemovals.map((patch) => (
+                    <div className="share-note" role="alert" key={noteKey(patch)}>
+                      Could not remove comment.{' '}
+                      <button type="button" className="nav-link" onClick={() => retryNote(liveGame.id, patch)}>Retry</button>
+                      <button type="button" className="nav-link" onClick={() => clearNoteFailure(liveGame.id, patch)}>Dismiss</button>
+                    </div>
+                  ))}
+                  <button type="submit" className="nav-link" disabled={posting || !activeComment?.text.trim()}>
+                    {posting ? 'Posting…' : 'Add comment'}
+                  </button>
+                </form>
+              )}
+            </section>
           ) : null}
         </section>
       ) : sharedView && sharedView.status !== 'ready' ? (
@@ -1306,6 +1918,16 @@ export function App() {
         </section>
       ) : page === 'club' || sharedClub ? (
         <section className="club">
+          {unsavedGames.length > 0 && (
+            <div className="board unsaved-games" role="alert">
+              <p>Some changes could not be saved. Open each game to review them before sharing.</p>
+              {unsavedGames.map((game) => (
+                <button type="button" className="nav-link" key={game.id} disabled={removingGameId === game.id} onClick={() => openGameDetail(game.id)}>
+                  {game.title || formatPlayedAt(game.playedAt)}
+                </button>
+              ))}
+            </div>
+          )}
           {!sharedClub && opened && offline ? (
             <p className="share-note">Could not reach the server. Showing the last saved games.</p>
           ) : null}
@@ -1348,7 +1970,7 @@ export function App() {
                     aria-expanded={historyOpen}
                     onClick={() => {
                       setHistoryOpen((open) => !open)
-                      setConfirmingGameId(null)
+                      clearConfirmingGame()
                     }}
                   >
                     Game history
@@ -1368,19 +1990,17 @@ export function App() {
                         }}
                       >
                         <p>Remove <strong>{game.title || formatPlayedAt(game.playedAt)}</strong>?</p>
-                        {writeError ? <p className="share-note">{writeError}</p> : null}
+                        {removeError ? <p className="share-note" role="alert">{removeError}</p> : null}
                         <button
                           type="button"
                           className="cancel"
-                          onClick={() => {
-                            setConfirmingGameId(null)
-                            setWriteError('')
-                          }}
+                          disabled={removingGameId === game.id}
+                          onClick={clearConfirmingGame}
                         >
                           Cancel
                         </button>
-                        <button type="submit" className="danger">
-                          Remove
+                        <button type="submit" className="danger" disabled={Boolean(removingGameId)}>
+                          {removingGameId === game.id ? 'Removing…' : 'Remove'}
                         </button>
                       </form>
                     ) : (
@@ -1389,16 +2009,27 @@ export function App() {
                           type="button"
                           className="open-game"
                           id={`history-game-${game.id}`}
+                          disabled={removingGameId === game.id}
                           onClick={() => openGameDetail(game.id)}
                         >
                           {game.title ? <span className="game-title">{game.title}</span> : null}
                           <PlayedAt playedAt={game.playedAt} />
+                          {!sharedClub && noteErrors.has(game.id) && <span className="unsaved-label">Unsaved changes</span>}
                         </button>
                         <button type="button" className="nav-link game-share" onClick={() => shareListedGame(game)}>
                           {shareLabel(game.id, 'Share')}
                         </button>
                         {sharedClub || !opened ? null : (
-                          <button type="button" className="remove" onClick={() => setConfirmingGameId(game.id)}>
+                          <button
+                            type="button"
+                            className="remove"
+                            disabled={Boolean(removingGameId)}
+                            onClick={() => {
+                              setConfirmingGameId(game.id)
+                              removeErrorRef.current = ''
+                              setRemoveError('')
+                            }}
+                          >
                             Remove
                           </button>
                         )}

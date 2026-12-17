@@ -1,5 +1,6 @@
 import { readAvatarMap, type AvatarMap } from './avatar.ts'
-import { wholeNumber, type Game, type GamePlayer } from './ledger.ts'
+import type { Game } from './ledger.ts'
+import { readStoredGame } from './storage.ts'
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = ''
@@ -14,45 +15,6 @@ function base64UrlToBytes(token: string): Uint8Array {
   const bytes = new Uint8Array(binary.length)
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
   return bytes
-}
-
-function signed(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return null
-  return value
-}
-
-function positive(value: unknown): number | null {
-  if (typeof value !== 'number') return null
-  const whole = wholeNumber(value)
-  if (whole === null || whole < 1) return null
-  return whole
-}
-
-function parseSharedPlayer(value: unknown): GamePlayer | null {
-  if (!value || typeof value !== 'object') return null
-  const record = value as { name?: unknown; buyIns?: unknown; left?: unknown; net?: unknown }
-  const name = typeof record.name === 'string' ? record.name.trim() : ''
-  const buyIns = wholeNumber(typeof record.buyIns === 'number' ? record.buyIns : -1)
-  const left = wholeNumber(typeof record.left === 'number' ? record.left : -1)
-  const net = signed(record.net)
-  if (!name || buyIns === null || left === null || net === null) return null
-  return { name, buyIns, left, net }
-}
-
-function parseSharedGame(value: unknown): Game | null {
-  if (!value || typeof value !== 'object') return null
-  const record = value as { id?: unknown; title?: unknown; playedAt?: unknown; oneBuyIn?: unknown; players?: unknown }
-  if (typeof record.id !== 'string' || typeof record.playedAt !== 'string') return null
-  if (Number.isNaN(Date.parse(record.playedAt))) return null
-  const oneBuyIn = positive(record.oneBuyIn)
-  if (oneBuyIn === null || !Array.isArray(record.players)) return null
-  const players = record.players.flatMap((player) => {
-    const normalized = parseSharedPlayer(player)
-    return normalized ? [normalized] : []
-  })
-  if (players.length === 0) return null
-  const title = typeof record.title === 'string' ? record.title.trim() : ''
-  return { id: record.id, title, playedAt: record.playedAt, oneBuyIn, players }
 }
 
 const GAME_TOKEN_LIMIT = 12000
@@ -79,7 +41,7 @@ function readShareContext(value: unknown): ShareContext {
 }
 
 export function readGameShareSnapshot(value: unknown): GameShareSnapshot | null {
-  const game = parseSharedGame(value)
+  const game = readStoredGame(value)
   if (!game) return null
   return withAvatars({ game, ...readShareContext(value) }, readSnapshotAvatars(value))
 }
@@ -88,7 +50,7 @@ export function readClubShareSnapshot(value: unknown): ClubShareSnapshot | null 
   const entries = Array.isArray(value) ? value : (value as { games?: unknown } | null)?.games
   if (!Array.isArray(entries)) return null
   const games = entries.flatMap((entry) => {
-    const game = parseSharedGame(entry)
+    const game = readStoredGame(entry)
     return game ? [game] : []
   })
   if (games.length === 0) return null
@@ -183,8 +145,10 @@ export function buildShareUrl(
   game: Game & ShareContext & { avatars?: AvatarMap },
   origin = window.location.origin,
   pathname = window.location.pathname,
-): string {
-  return `${origin}${pathname}#g=${encodeGameShare(game)}`
+): string | null {
+  const token = encodeGameShare(game)
+  if (token.length > GAME_TOKEN_LIMIT) return null
+  return `${origin}${pathname}#g=${token}`
 }
 
 export function buildShortShareUrl(

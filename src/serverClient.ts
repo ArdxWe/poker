@@ -1,7 +1,7 @@
 import { readAvatarMap } from './avatar'
 import { browserClubs, type ClubRecord } from './clubs'
 import { CloudOfflineError, type ClientCreateResult, type ClubClient, type WriteResult } from './cloud'
-import type { Game } from './ledger'
+import { applyGameNotePatch, type Game, type GameNotePatch } from './ledger'
 import { loadClub, saveClub, saveCloudCache } from './storage'
 import type { ClubResponse, CreateShareResponse, ReadClubShareResponse, ReadGameShareResponse } from './server/ledger'
 import type { ClubShareSnapshot, GameShareSnapshot } from './share'
@@ -220,6 +220,42 @@ export async function savePlayerAvatar(name: string, image: string | null): Prom
   return run
 }
 
+export type NoteWriteResult =
+  | { ok: true; club: ClubRecord; stale: boolean }
+  | { ok: false; reason: 'denied' | 'missing' | 'failed' }
+
+export async function saveGameNotes(gameId: string, patch: GameNotePatch): Promise<NoteWriteResult> {
+  const token = readToken()
+  if (!token) return { ok: false, reason: 'denied' }
+  const seen = clubGeneration()
+  const result = await post({ op: 'updateNotes', token, gameId, patch })
+  if (!result.ok) {
+    return {
+      ok: false,
+      reason: result.reason === 'denied' ? 'denied' : result.reason === 'missing' ? 'missing' : 'failed',
+    }
+  }
+  const saved = asClub(result)
+  if (readToken() !== token) {
+    const current = readCachedClub()
+    if (current && current.id !== saved.id) return { ok: true, club: current, stale: true }
+  }
+  if (seen !== clubGeneration()) {
+    const current = readCachedClub()
+    if (current && current.id === saved.id) {
+      const merged: ClubRecord = {
+        ...current,
+        games: current.games.map((game) => (game.id === gameId ? applyGameNotePatch(game, patch) : game)),
+      }
+      noteClubChange()
+      return { ok: true, club: rememberClub(merged), stale: true }
+    }
+    return { ok: true, club: current ?? saved, stale: true }
+  }
+  noteClubChange()
+  return { ok: true, club: rememberClub(saved), stale: false }
+}
+
 export function clearLegacyGames() {
   saveClub([])
   saveCloudCache(null)
@@ -323,8 +359,20 @@ export function createBrowserClubClient(): ClubClient {
     async deleteGame(_club, gameId, writePassword): Promise<WriteResult> {
       const token = readToken()
       if (!token) return { ok: false, reason: 'denied' }
+      const seen = clubGeneration()
       const result = await post({ op: 'delete', token, writePassword, gameId })
-      return publishSavedClub(result, token, (club) => club.games.every((item) => item.id !== gameId))
+      if (!result.ok) return { ok: false, reason: result.reason === 'denied' ? 'denied' : 'failed' }
+      const saved = asClub(result)
+      if (readToken() !== token || seen !== clubGeneration()) {
+        const current = readCachedClub()
+        if (!current || current.id !== saved.id) return { ok: true, club: current ?? saved }
+        if (current.games.every((item) => item.id !== gameId)) return { ok: true, club: current }
+        const merged = { ...current, games: current.games.filter((item) => item.id !== gameId) }
+        noteClubChange()
+        return { ok: true, club: rememberClub(merged) }
+      }
+      noteClubChange()
+      return { ok: true, club: rememberClub(saved) }
     },
     async importGames(_club, games, writePassword): Promise<WriteResult> {
       const token = readToken()

@@ -33,15 +33,84 @@ test('a game round-trips through a share token', () => {
   assert.deepEqual(decodeGameShare(token), sample)
 })
 
+test('a share keeps each vibe and the game comment', () => {
+  const noted = {
+    ...sample,
+    comment: 'Slow and loud.',
+    players: sample.players.map((player, index) => (index === 0 ? { ...player, vibe: 0 } : player)),
+  }
+  assert.deepEqual(decodeGameShare(encodeGameShare(noted)), noted)
+  const messy = decodeGameShare(encodeGameShare({
+    ...noted,
+    comment: '   ',
+    players: noted.players.map((player) => ({ ...player, vibe: 101 as unknown as 4 })),
+  }))
+  assert.equal(messy?.comment, undefined)
+  assert.equal(messy?.players[0]?.vibe, undefined)
+})
+
+test('inline game and club shares retain the original note and appended comments', () => {
+  const game = {
+    ...sample,
+    comment: 'Original',
+    comments: [
+      { id: 'c1', text: 'First\ncomment', createdAt: '2026-11-08T12:01:00.000Z' },
+      { id: 'c2', text: 'Second', createdAt: '2026-11-08T12:02:00.000Z' },
+    ],
+  }
+  assert.deepEqual(decodeGameShare(encodeGameShare(game)), game)
+  assert.deepEqual(decodeClubShare(encodeClubShare([game])), [game])
+})
+
+test('a share keeps every comment on a player', () => {
+  const noted = {
+    ...sample,
+    players: sample.players.map((player, index) => (
+      index === 0
+        ? { ...player, remarks: [
+            { id: 'r1', text: 'Too loose.' },
+            { id: 'r2', text: 'Nice bluff.', createdAt: '2026-11-08T12:10:00.000Z' },
+          ] }
+        : player
+    )),
+  }
+  assert.deepEqual(decodeGameShare(encodeGameShare(noted)), noted)
+  const messy = decodeGameShare(encodeGameShare({
+    ...noted,
+    players: noted.players.map((player, index) => (
+      index === 0
+        ? { ...player, remarks: [{ id: 'r1', text: '   ' }, { id: 'ok', text: 'Kept', createdAt: 'invalid' }, { text: 'no id' }] }
+        : player
+    )),
+  }))
+  assert.deepEqual(messy?.players[0]?.remarks, [{ id: 'ok', text: 'Kept' }])
+  assert.equal(messy?.players[1]?.remarks, undefined)
+})
+
 test('a share url puts the token in the hash', () => {
   const url = buildShareUrl(sample, 'https://example.com', '/')
+  assert.ok(url)
   assert.match(url, /^https:\/\/example\.com\/#g=/)
   const token = url.split('#g=')[1]
   assert.deepEqual(decodeGameShare(token), sample)
 })
 
+test('a game with too many comments does not copy a link that cannot open', () => {
+  const remarks = Array.from({ length: 20 }, (_, index) => ({ id: `r${index}`, text: 'x'.repeat(140) }))
+  const players = Array.from({ length: 6 }, (_, index) => ({
+    name: `Player ${index}`,
+    buyIns: 1,
+    left: 100,
+    net: 0,
+    remarks,
+  }))
+  assert.equal(buildShareUrl({ ...sample, players }, 'https://example.com', '/'), null)
+})
+
 test('an inline game share can carry its club name and still decode as a game', () => {
-  const url = new URL(buildShareUrl({ ...sample, clubName: 'River House' }, 'https://example.com', '/'))
+  const shareUrl = buildShareUrl({ ...sample, clubName: 'River House' }, 'https://example.com', '/')
+  assert.ok(shareUrl)
+  const url = new URL(shareUrl)
   const token = readShareTokenFromLocation(url)
   assert.ok(token)
   assert.deepEqual(decodeGameShareSnapshot(token), { game: sample, clubName: 'River House' })
@@ -91,11 +160,14 @@ test('a club round-trips through a share token', () => {
 test('an inline share keeps player photos when they fit', () => {
   const jpeg = `data:image/jpeg;base64,${'A'.repeat(80)}`
   const gameUrl = buildShareUrl({ ...sample, clubName: 'River House', avatars: { alex: jpeg } }, 'https://example.com', '/')
+  assert.ok(gameUrl)
   const gameToken = readShareTokenFromLocation(new URL(gameUrl))
   assert.ok(gameToken)
   assert.deepEqual(decodeGameShareSnapshot(gameToken), { game: sample, clubName: 'River House', avatars: { alex: jpeg } })
   const bulky = `data:image/jpeg;base64,${'A'.repeat(20_000)}`
-  const bulkyToken = buildShareUrl({ ...sample, avatars: { alex: bulky } }, 'https://example.com', '/').split('#g=')[1]
+  const bulkyUrl = buildShareUrl({ ...sample, avatars: { alex: bulky } }, 'https://example.com', '/')
+  assert.ok(bulkyUrl)
+  const bulkyToken = bulkyUrl.split('#g=')[1]
   assert.ok(bulkyToken.length <= 12_000)
   assert.deepEqual(decodeGameShare(bulkyToken), sample)
   assert.equal(decodeGameShareSnapshot(bulkyToken)?.avatars, undefined)

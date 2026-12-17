@@ -102,10 +102,6 @@ button:disabled {
     line-height: 1.5;
   }
 
-  .hand li {
-    padding: 1.5rem 0;
-  }
-
   .nav-link {
     font-size: 1rem;
   }
@@ -118,19 +114,6 @@ button:disabled {
   .club h2,
   .game-name span {
     font-size: 0.95rem;
-  }
-
-  .hand-head,
-  .hand-total,
-  .hand li {
-    grid-template-columns: minmax(7rem, 1fr) 5.25rem 5.75rem 6.5rem;
-    column-gap: 1.25rem;
-  }
-
-  .hand-name,
-  .hand-qty,
-  .hand-net {
-    font-size: 1.2rem;
   }
 
   .name,
@@ -1499,6 +1482,19 @@ h1 .when-clock {
   padding-block: 0.55rem;
 }
 
+.unsaved-games p,
+.unsaved-label {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+.unsaved-games .nav-link {
+  max-width: 100%;
+  margin: 0.5rem 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
+
 .standings,
 .games {
   margin: 0;
@@ -1945,19 +1941,22 @@ h1 .when-clock {
 
 .history {
   gap: 0;
+  --hand-avatar: 1.85rem;
+  --hand-gap: 0.55rem;
+  --remark-accent: #a37538;
 }
 
 .hand-head,
 .hand-total,
-.hand li {
+.hand-line {
   display: grid;
-  grid-template-columns: minmax(5.5rem, 1fr) 4.75rem 5.25rem 5.75rem;
+  grid-template-columns: minmax(6rem, 2fr) minmax(4.75rem, 1fr) minmax(5rem, 1fr) minmax(5rem, 1fr) minmax(3.5rem, 0.8fr);
   column-gap: 1rem;
   align-items: baseline;
   width: 100%;
 }
 
-.hand li {
+.hand-line {
   align-items: center;
 }
 
@@ -1974,6 +1973,10 @@ h1 .when-clock {
   text-align: left;
 }
 
+.hand-head span:last-child {
+  white-space: nowrap;
+}
+
 .hand {
   width: 100%;
   margin: 0;
@@ -1983,20 +1986,211 @@ h1 .when-clock {
 
 .hand li {
   margin: 0;
-  min-height: 2.9rem;
-  padding: 0.7rem 0;
+  padding: 0.4rem 0;
 }
 
 .hand li + li {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid #d8c9b480;
 }
 
 .hand-name {
+  min-height: 2.5rem;
+  gap: var(--hand-gap);
   min-width: 0;
   color: var(--ink);
   font-size: 1.05rem;
   font-weight: 500;
   line-height: 1.3;
+}
+
+.hand-name .avatar {
+  width: var(--hand-avatar);
+  height: var(--hand-avatar);
+  flex-basis: var(--hand-avatar);
+}
+
+button.hand-name {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.hand-name[data-has-remarks]::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--hand-avatar) * 0.85);
+  top: calc(50% + var(--hand-avatar) * 0.35);
+  transform: translate(-50%, -50%);
+  width: 0.4rem;
+  height: 0.4rem;
+  background: var(--remark-accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--card);
+}
+
+button.hand-name:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--felt);
+}
+
+.hand-name[aria-expanded='true'] .avatar {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--remark-accent);
+}
+
+.vibe-score {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--felt-deep);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: right;
+}
+
+.vibe-score::placeholder,
+.vibe-score.is-empty {
+  color: #c4b6a4;
+  font-weight: 500;
+}
+
+.vibe-score:focus {
+  outline: none;
+  box-shadow: inset 0 -1px 0 var(--felt);
+}
+
+.player-remarks:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  margin: 0.3rem 0 0.6rem calc(var(--hand-avatar) / 2);
+  padding-left: calc(var(--hand-avatar) / 2 + var(--hand-gap) - 1px);
+  border-left: 1px solid var(--line);
+}
+
+.comment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-block: 0.3rem;
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.comment-row p {
+  grid-column: 1 / -1;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.comment-row time {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.comment-row button {
+  grid-column: 2;
+  width: 2rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.1rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.comment-row button:is(:hover, :focus-visible) {
+  color: var(--danger);
+  background: #b423180d;
+}
+
+.player-remark-input {
+  width: 100%;
+  padding: 0.5rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.player-remark-input::placeholder {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.player-remark-input:focus,
+.player-remark-input:focus-visible {
+  outline: none;
+  border-color: var(--felt);
+}
+
+.history .share-note[role='alert'] {
+  color: var(--danger);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.player-remarks .share-note p {
+  margin: 0.25rem 0;
+  color: var(--ink);
+}
+
+.game-comments {
+  margin: 0.85rem 0 0;
+  color: var(--ink);
+}
+
+.game-comments form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+  margin-top: 0.55rem;
+}
+
+.game-comments h2 {
+  margin: 0 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.game-comments .comment-row + .comment-row {
+  border-top: 1px solid #d8c9b480;
+}
+
+.game-comments textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.game-comments .nav-link {
+  align-self: flex-end;
 }
 
 .hand-qty,
@@ -2018,7 +2212,7 @@ h1 .when-clock {
 }
 
 .hand-total .hand-net {
-  grid-column: -2;
+  grid-column: 4;
 }
 
 .hand-cell-note,
@@ -2114,9 +2308,20 @@ input[type='number'] {
 @media (max-width: 36rem) {
   .hand-head,
   .hand-total,
-  .hand li {
-    grid-template-columns: minmax(0, 1fr) 4.1rem 3.65rem 4rem;
-    column-gap: 0.45rem;
+  .hand-line {
+    grid-template-columns: minmax(0, 1fr) 3.15rem 3.25rem 3.7rem 2.9rem;
+    column-gap: 0.4rem;
+  }
+
+  .hand-head .hand-cell-note {
+    display: none;
+  }
+
+  .hand-name .player-label-text {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    -webkit-line-clamp: unset;
   }
 
   .club {
@@ -2135,6 +2340,12 @@ input[type='number'] {
 }
 
 @media (max-width: 24rem) {
+  .history {
+    --hand-avatar: 1.6rem;
+    --hand-gap: 0.35rem;
+    padding-inline: 0.65rem;
+  }
+
   .page-heading {
     min-height: 3.5rem;
   }
@@ -2149,7 +2360,8 @@ input[type='number'] {
 
   .hand-head,
   .hand-total,
-  .hand li {
-    grid-template-columns: minmax(0, 1fr) 3.5rem 3.25rem 3.75rem;
+  .hand-line {
+    grid-template-columns: minmax(0, 1fr) 2.7rem 3rem 3.45rem 2.7rem;
+    column-gap: 0.3rem;
   }
 }

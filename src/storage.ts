@@ -1,5 +1,5 @@
 import { isAvatarImage } from './avatar.ts'
-import { wholeNumber, type Game, type GamePlayer, type Player, type Session } from './ledger.ts'
+import { readGameComment, readGameComments, readPlayerRemarks, readVibe, wholeNumber, type Game, type GamePlayer, type Player, type Session } from './ledger.ts'
 
 export const STORAGE_KEY = 'felt.session.v1'
 export const CLUB_KEY = 'felt.club.v1'
@@ -138,7 +138,7 @@ function normalizeClub(value: unknown): Game[] {
 
 function normalizeGame(value: unknown): Game | null {
   if (!value || typeof value !== 'object') return null
-  const record = value as { id?: unknown; title?: unknown; playedAt?: unknown; oneBuyIn?: unknown; players?: unknown }
+  const record = value as { id?: unknown; title?: unknown; playedAt?: unknown; oneBuyIn?: unknown; players?: unknown; comment?: unknown; comments?: unknown }
   if (typeof record.id !== 'string' || typeof record.playedAt !== 'string') return null
   if (Number.isNaN(Date.parse(record.playedAt))) return null
   const oneBuyIn = positive(record.oneBuyIn)
@@ -149,18 +149,28 @@ function normalizeGame(value: unknown): Game | null {
   })
   if (players.length === 0) return null
   const title = typeof record.title === 'string' ? record.title.trim() : ''
-  return { id: record.id, title, playedAt: record.playedAt, oneBuyIn, players }
+  const comment = readGameComment(record.comment)
+  const comments = readGameComments(record.comments)
+  const game: Game = { id: record.id, title, playedAt: record.playedAt, oneBuyIn, players }
+  if (comment) game.comment = comment
+  if (comments) game.comments = comments
+  return game
 }
 
 function normalizeGamePlayer(value: unknown): GamePlayer | null {
   if (!value || typeof value !== 'object') return null
-  const record = value as { name?: unknown; buyIns?: unknown; left?: unknown; net?: unknown }
+  const record = value as { name?: unknown; buyIns?: unknown; left?: unknown; net?: unknown; vibe?: unknown; remarks?: unknown }
   const name = typeof record.name === 'string' ? record.name.trim() : ''
   const buyIns = wholeNumber(typeof record.buyIns === 'number' ? record.buyIns : -1)
   const left = wholeNumber(typeof record.left === 'number' ? record.left : -1)
   const net = signed(record.net)
   if (!name || buyIns === null || left === null || net === null) return null
-  return { name, buyIns, left, net }
+  const player: GamePlayer = { name, buyIns, left, net }
+  const vibe = readVibe(record.vibe)
+  if (vibe !== undefined) player.vibe = vibe
+  const remarks = readPlayerRemarks(record.remarks)
+  if (remarks) player.remarks = remarks
+  return player
 }
 
 function signed(value: unknown): number | null {

@@ -64,6 +64,13 @@ export function createFileClubStore(file: string): ClubStore {
         data.set(key, value)
       })
     },
+    replace(key, expected, value) {
+      return locked(async (data) => {
+        if (data.get(key) !== expected) return false
+        data.set(key, value)
+        return true
+      })
+    },
     delete(key) {
       return locked(async (data) => {
         data.delete(key)

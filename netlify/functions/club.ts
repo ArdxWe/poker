@@ -8,7 +8,7 @@ export default async (request: Request) => {
   const blobs = getStore('clubs')
   const store: ClubStore = {
     async get(key) {
-      const consistency = key.startsWith(SHARE_PREFIX) ? 'strong' : undefined
+      const consistency = key.startsWith(SHARE_PREFIX) || key.startsWith('game/') ? 'strong' : undefined
       return (await blobs.get(key, { type: 'text', consistency })) ?? null
     },
     async setNew(key, value) {
@@ -17,6 +17,12 @@ export default async (request: Request) => {
     },
     async set(key, value) {
       await blobs.set(key, value)
+    },
+    async replace(key, expected, value) {
+      const current = await blobs.getWithMetadata(key, { type: 'text', consistency: 'strong' })
+      if (!current?.etag || current.data !== expected) return false
+      const result = await blobs.set(key, value, { onlyIfMatch: current.etag })
+      return result.modified
     },
     async delete(key) {
       await blobs.delete(key)
