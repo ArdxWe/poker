@@ -123,13 +123,14 @@ button:disabled {
   .hand-head,
   .hand-total,
   .hand-line {
-    grid-template-columns: minmax(7rem, 1fr) 5.25rem 5.75rem 6.5rem;
+    grid-template-columns: minmax(7rem, 1fr) 5.25rem 5.75rem 6.5rem 3.5rem;
     column-gap: 1.25rem;
   }
 
   .hand-name,
   .hand-qty,
-  .hand-net {
+  .hand-net,
+  .vibe-score {
     font-size: 1.2rem;
   }
 
@@ -1951,7 +1952,7 @@ h1 .when-clock {
 .hand-total,
 .hand-line {
   display: grid;
-  grid-template-columns: minmax(5.5rem, 1fr) 4.75rem 5.25rem 5.75rem;
+  grid-template-columns: minmax(5.5rem, 1fr) 4.75rem 5.25rem 5.75rem 3.25rem;
   column-gap: 1rem;
   align-items: baseline;
   width: 100%;
@@ -1999,48 +2000,37 @@ h1 .when-clock {
   line-height: 1.3;
 }
 
-.vibe {
-  display: grid;
-  grid-template-columns: auto 2.4rem minmax(0, 1fr);
-  align-items: center;
-  gap: 0.55rem;
+.vibe-score {
   width: 100%;
-  margin-top: 0.35rem;
-}
-
-.vibe-label {
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 650;
-}
-
-.vibe-num {
-  color: var(--felt-deep);
-  font-size: 0.95rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-
-.vibe input[type='range'] {
-  width: 100%;
-  height: 1.6rem;
   margin: 0;
-  accent-color: var(--felt);
-  cursor: pointer;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--felt-deep);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: right;
 }
 
-.vibe-read,
+.vibe-score::placeholder,
+.vibe-score.is-empty {
+  color: #c4b6a4;
+  font-weight: 500;
+}
+
+.vibe-score:focus {
+  outline: none;
+  box-shadow: inset 0 -1px 0 var(--felt);
+}
+
 .game-comment {
   margin: 0.85rem 0 0;
   color: var(--ink);
-}
-
-.vibe-read {
-  margin-top: 0.35rem;
-  color: var(--felt-deep);
-  font-size: 0.85rem;
-  font-weight: 600;
 }
 
 form.game-comment {
@@ -2096,7 +2086,7 @@ form.game-comment .nav-link {
 }
 
 .hand-total .hand-net {
-  grid-column: -2;
+  grid-column: 4;
 }
 
 .hand-cell-note,
@@ -2193,8 +2183,19 @@ input[type='number'] {
   .hand-head,
   .hand-total,
   .hand-line {
-    grid-template-columns: minmax(0, 1fr) 4.1rem 3.65rem 4rem;
-    column-gap: 0.45rem;
+    grid-template-columns: minmax(0, 1fr) 3.15rem 3.25rem 3.7rem 2.4rem;
+    column-gap: 0.4rem;
+  }
+
+  .hand-head .hand-cell-note {
+    display: none;
+  }
+
+  .hand-name .player-label-text {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    -webkit-line-clamp: unset;
   }
 
   .club {
@@ -2228,6 +2229,7 @@ input[type='number'] {
   .hand-head,
   .hand-total,
   .hand-line {
-    grid-template-columns: minmax(0, 1fr) 3.5rem 3.25rem 3.75rem;
+    grid-template-columns: minmax(0, 1fr) 2.7rem 3rem 3.45rem 2.2rem;
+    column-gap: 0.3rem;
   }
 }

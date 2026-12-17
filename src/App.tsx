@@ -90,6 +90,48 @@ type GameNoteError = {
   comment?: string
 }
 
+function VibeField({
+  name,
+  score,
+  onScore,
+}: {
+  name: string
+  score: number | undefined
+  onScore: (score: number | null) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const shown = draft ?? (score === undefined ? '' : String(score))
+
+  function commit(raw: string) {
+    setDraft(null)
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      if (score !== undefined) onScore(null)
+      return
+    }
+    if (!/^\d{1,3}$/.test(trimmed)) return
+    const next = Number(trimmed)
+    if (next < VIBE_MIN || next > VIBE_MAX || next === score) return
+    onScore(next)
+  }
+
+  return (
+    <input
+      className="vibe-score"
+      inputMode="numeric"
+      aria-label={`Vibe for ${name}`}
+      placeholder="—"
+      maxLength={3}
+      value={shown}
+      onChange={(event) => setDraft(event.target.value.replace(/\D/g, '').slice(0, 3))}
+      onBlur={(event) => commit(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
+}
+
 function PlayerAvatar({ name, src }: { name: string; src?: string }) {
   if (src) return <img className="avatar" src={src} alt="" />
   return <span className="avatar" aria-hidden="true">{avatarInitials(name)}</span>
@@ -936,12 +978,12 @@ export function App() {
     })
   }
 
-  function setPlayerVibe(name: string, score: number) {
+  function setPlayerVibe(name: string, score: number | null) {
     const current = editableGame()
     if (!current) return
     const key = name.trim().toLocaleLowerCase()
     const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
-    if (!target || target.vibe === score) return
+    if (!target || target.vibe === score || (score === null && target.vibe === undefined)) return
     queueGameNote(current.id, { vibe: { name: target.name, score } })
   }
 
@@ -1433,6 +1475,7 @@ export function App() {
             </span>
             <span>Left</span>
             <span>Net</span>
+            <span>Vibe</span>
           </div>
           <ul className="hand">
             {playersByNet((liveGame ?? displayedGame).players).map((player) => {
@@ -1447,28 +1490,12 @@ export function App() {
                     <span className="hand-qty">{player.buyIns}</span>
                     <span className="hand-qty">{formatAmount(player.left)}</span>
                     <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
+                    {isSharedView ? (
+                      <span className={player.vibe === undefined ? 'vibe-score is-empty' : 'vibe-score'}>{player.vibe ?? '—'}</span>
+                    ) : (
+                      <VibeField name={player.name} score={player.vibe} onScore={(score) => setPlayerVibe(player.name, score)} />
+                    )}
                   </div>
-                  {isSharedView ? (
-                    player.vibe !== undefined ? <p className="vibe-read">Vibe {player.vibe}</p> : null
-                  ) : (
-                    <label className="vibe">
-                      <span className="vibe-label">Vibe</span>
-                      <span className="vibe-num">{player.vibe ?? '—'}</span>
-                      <input
-                        type="range"
-                        min={VIBE_MIN}
-                        max={VIBE_MAX}
-                        step={1}
-                        value={player.vibe ?? VIBE_MIN}
-                        aria-label={`Vibe for ${player.name}`}
-                        onChange={(event) => setPlayerVibe(player.name, Number(event.target.value))}
-                        onPointerUp={(event) => {
-                          if (player.vibe !== undefined) return
-                          setPlayerVibe(player.name, Number(event.currentTarget.value))
-                        }}
-                      />
-                    </label>
-                  )}
                 </li>
               )
             })}
