@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { avatarInitials, avatarKey, avatarsFor, isAvatarImage, readAvatarFile } from './avatar'
 import {
   applyGameNotePatch,
@@ -663,6 +663,8 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [opened])
 
+  const flushBeforeNavigation = useEffectEvent(flushGameDrafts)
+
   useEffect(() => {
     const scrollRestoration = window.history.scrollRestoration
     window.history.scrollRestoration = 'manual'
@@ -674,6 +676,7 @@ export function App() {
       setConfirmingGameId(null)
     }
     function onPopState() {
+      flushBeforeNavigation()
       if (leavingShare.current) {
         leavingShare.current = false
         showClub()
@@ -1091,6 +1094,7 @@ export function App() {
       return next
     })
     await noteQueue.current
+    if (activeClubId.current !== clubId) return
     let removed: Awaited<ReturnType<typeof clubClient.deleteGame>>
     try {
       removed = await clubClient.deleteGame(opened, id, '')
@@ -1503,6 +1507,7 @@ export function App() {
       window.history.back()
       return
     }
+    flushGameDrafts()
     setOpenGameId(null)
     setOpenSharedGameId(null)
     setShareFlash('')
@@ -1580,6 +1585,7 @@ export function App() {
     const clubId = activeClubId.current
     const url = (async () => {
       await noteQueue.current.catch(() => undefined)
+      if (!clubId || activeClubId.current !== clubId) throw new Error('Club changed')
       const problem = noteErrorRef.current[game.id]
       const failedRemarks = problem?.remarks
       if (problem?.comment || problem?.vibe || (failedRemarks && Object.keys(failedRemarks).length > 0)) throw new Error('note')
@@ -1599,12 +1605,17 @@ export function App() {
     void copyShareLink(url, flashFor)
   }
 
-  function shareOpenGame() {
-    if (!openGame) return
+  function flushGameDrafts() {
+    if (!openGame || sharedView) return
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     for (const flush of vibeCommitters.current) flush()
     for (const flush of remarkCommitters.current) flush()
     commitComment()
+  }
+
+  function shareOpenGame() {
+    if (!openGame) return
+    flushGameDrafts()
     copyGameShare(openGame, 'open')
   }
 
@@ -1618,6 +1629,7 @@ export function App() {
     const clubId = activeClubId.current
     const url = (async () => {
       await noteQueue.current.catch(() => undefined)
+      if (!clubId || activeClubId.current !== clubId) throw new Error('Club changed')
       const cachedClub = clubClient.cached()
       const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
       const games = (latestClub?.games ?? club).map(withPendingNotes)
