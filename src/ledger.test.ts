@@ -13,7 +13,6 @@ import {
   recordGame,
   standings,
   summarize,
-  vibeName,
   type Player,
   type Session,
 } from './ledger.ts'
@@ -179,14 +178,14 @@ test('signed amounts use a minus glyph', () => {
   assert.equal(formatSigned(0), '0')
 })
 
-test('a vibe score is one of five English words', () => {
-  assert.equal(readVibe(1), 1)
-  assert.equal(vibeName(1), 'Flat')
-  assert.equal(readVibe(5), 5)
-  assert.equal(vibeName(5), 'Electric')
-  assert.equal(readVibe(0), undefined)
+test('a vibe score is a whole number from 0 to 100', () => {
+  assert.equal(readVibe(0), 0)
+  assert.equal(readVibe(100), 100)
+  assert.equal(readVibe(72), 72)
+  assert.equal(readVibe(-1), undefined)
+  assert.equal(readVibe(101), undefined)
   assert.equal(readVibe(1.5), undefined)
-  assert.equal(readVibe('Sharp'), undefined)
+  assert.equal(readVibe('72'), undefined)
 })
 
 test('a game comment is trimmed and kept short', () => {

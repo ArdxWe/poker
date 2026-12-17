@@ -29,7 +29,7 @@ test('a saved game keeps each player vibe and the game comment', async () => {
       comment: '  Slow and loud.  ',
       players: [
         { ...sample.players[0], vibe: 5 },
-        { name: 'Sam', buyIns: 1, left: 0, net: -200, vibe: 9 },
+        { name: 'Sam', buyIns: 1, left: 0, net: -200, vibe: 101 },
       ],
     },
   })

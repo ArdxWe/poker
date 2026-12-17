@@ -2000,47 +2000,34 @@ h1 .when-clock {
 }
 
 .vibe {
-  display: flex;
-  gap: 0.35rem;
-  width: 100%;
-  margin-top: 0.55rem;
-}
-
-.vibe-score {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto 2.4rem minmax(0, 1fr);
   align-items: center;
-  gap: 0.05rem;
-  padding: 0.28rem 0.15rem 0.32rem;
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  line-height: 1.15;
-  cursor: pointer;
+  gap: 0.55rem;
+  width: 100%;
+  margin-top: 0.35rem;
 }
 
-.vibe-score.on {
-  border-color: var(--felt);
-  background: var(--felt-soft);
-  color: var(--felt-deep);
+.vibe-label {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
 }
 
 .vibe-num {
-  font-size: 0.85rem;
+  color: var(--felt-deep);
+  font-size: 0.95rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 
-.vibe-name {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 0.62rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
+.vibe input[type='range'] {
+  width: 100%;
+  height: 1.6rem;
+  margin: 0;
+  accent-color: var(--felt);
+  cursor: pointer;
 }
 
 .vibe-read,

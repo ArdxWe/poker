@@ -43,7 +43,7 @@ test('a share keeps each vibe and the game comment', () => {
   const messy = decodeGameShare(encodeGameShare({
     ...noted,
     comment: '   ',
-    players: noted.players.map((player) => ({ ...player, vibe: 9 as unknown as 4 })),
+    players: noted.players.map((player) => ({ ...player, vibe: 101 as unknown as 4 })),
   }))
   assert.equal(messy?.comment, undefined)
   assert.equal(messy?.players[0]?.vibe, undefined)

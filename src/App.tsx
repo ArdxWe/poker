@@ -13,13 +13,12 @@ import {
   recordGame,
   standings,
   summarize,
-  VIBES,
-  vibeName,
+  VIBE_MAX,
+  VIBE_MIN,
   wholeNumber,
   type Game,
   type GameNotePatch,
   type Session,
-  type VibeScore,
 } from './ledger'
 import {
   buildClubShareUrl,
@@ -937,14 +936,13 @@ export function App() {
     })
   }
 
-  function setPlayerVibe(name: string, score: VibeScore) {
+  function setPlayerVibe(name: string, score: number) {
     const current = editableGame()
     if (!current) return
     const key = name.trim().toLocaleLowerCase()
     const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
-    if (!target) return
-    const nextScore = target.vibe === score ? null : score
-    queueGameNote(current.id, { vibe: { name: target.name, score: nextScore } })
+    if (!target || target.vibe === score) return
+    queueGameNote(current.id, { vibe: { name: target.name, score } })
   }
 
   function commentValue(game: Game): string {
@@ -1451,22 +1449,25 @@ export function App() {
                     <span className={`hand-net ${tone}`}>{formatSigned(player.net)}</span>
                   </div>
                   {isSharedView ? (
-                    player.vibe ? <p className="vibe-read">Vibe · {vibeName(player.vibe)}</p> : null
+                    player.vibe !== undefined ? <p className="vibe-read">Vibe {player.vibe}</p> : null
                   ) : (
-                    <div className="vibe" role="group" aria-label={`Vibe for ${player.name}`}>
-                      {VIBES.map((item) => (
-                        <button
-                          key={item.score}
-                          type="button"
-                          className={player.vibe === item.score ? 'vibe-score on' : 'vibe-score'}
-                          aria-pressed={player.vibe === item.score}
-                          onClick={() => setPlayerVibe(player.name, item.score)}
-                        >
-                          <span className="vibe-num">{item.score}</span>
-                          <span className="vibe-name">{item.name}</span>
-                        </button>
-                      ))}
-                    </div>
+                    <label className="vibe">
+                      <span className="vibe-label">Vibe</span>
+                      <span className="vibe-num">{player.vibe ?? '—'}</span>
+                      <input
+                        type="range"
+                        min={VIBE_MIN}
+                        max={VIBE_MAX}
+                        step={1}
+                        value={player.vibe ?? VIBE_MIN}
+                        aria-label={`Vibe for ${player.name}`}
+                        onChange={(event) => setPlayerVibe(player.name, Number(event.target.value))}
+                        onPointerUp={(event) => {
+                          if (player.vibe !== undefined) return
+                          setPlayerVibe(player.name, Number(event.currentTarget.value))
+                        }}
+                      />
+                    </label>
                   )}
                 </li>
               )
