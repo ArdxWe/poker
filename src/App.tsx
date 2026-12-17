@@ -316,6 +316,7 @@ export function App() {
   const noteOpSeq = useRef(0)
   const cancelledNoteGames = useRef(new Set<string>())
   const noteQueue = useRef(Promise.resolve())
+  const noteErrorRef = useRef<Record<string, GameNoteError>>({})
   const leavingShare = useRef(false)
   const appliedOwnedHistory = useRef(false)
   const appliedSharedHistory = useRef(false)
@@ -810,12 +811,19 @@ export function App() {
       setCommentFor(null)
       setCommentDraft('')
     }
+    if (noteErrorRef.current[id]) {
+      const next = { ...noteErrorRef.current }
+      delete next[id]
+      noteErrorRef.current = next
+    }
     setNoteErrors((current) => {
       if (!current[id]) return current
       const next = { ...current }
       delete next[id]
+      noteErrorRef.current = next
       return next
     })
+    await noteQueue.current
     let removed: Awaited<ReturnType<typeof clubClient.deleteGame>>
     try {
       removed = await clubClient.deleteGame(opened, id, '')
@@ -857,16 +865,25 @@ export function App() {
     setNoteErrors((current) => {
       const existing = current[gameId]
       if (!message) {
-        if (!existing || !existing[kind]) return current
+        if (!existing || !existing[kind]) {
+          noteErrorRef.current = current
+          return current
+        }
         const nextGame = { ...existing }
         delete nextGame[kind]
         const next = { ...current }
         if (nextGame.vibe || nextGame.comment) next[gameId] = nextGame
         else delete next[gameId]
+        noteErrorRef.current = next
         return next
       }
-      if (existing?.[kind] === message) return current
-      return { ...current, [gameId]: { ...existing, [kind]: message } }
+      if (existing?.[kind] === message) {
+        noteErrorRef.current = current
+        return current
+      }
+      const next = { ...current, [gameId]: { ...existing, [kind]: message } }
+      noteErrorRef.current = next
+      return next
     })
   }
 
@@ -1221,6 +1238,8 @@ export function App() {
     const clubId = activeClubId.current
     const url = (async () => {
       await noteQueue.current.catch(() => undefined)
+      const problem = noteErrorRef.current[game.id]
+      if (problem?.comment || problem?.vibe) throw new Error('note')
       const cachedClub = clubClient.cached()
       const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
       const latestGame = latestClub?.games.find((item) => item.id === game.id)
