@@ -16,6 +16,8 @@ export type ClubStore = {
   get(key: string): Promise<string | null>
   setNew(key: string, value: string): Promise<boolean>
   set(key: string, value: string): Promise<void>
+  /** Writes `value` only when the stored text is still `expected`. */
+  replace(key: string, expected: string, value: string): Promise<boolean>
   delete(key: string): Promise<void>
   list(prefix: string): Promise<string[]>
 }
@@ -235,6 +237,29 @@ function readNotePatch(value: unknown): GameNotePatch | null {
   return hasField ? patch : null
 }
 
+async function writeNote(
+  store: ClubStore,
+  key: string,
+  gameId: string,
+  patch: GameNotePatch,
+): Promise<{ ok: true } | { ok: false; reason: 'missing' | 'failed' }> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const raw = await store.get(key)
+    if (!raw) return { ok: false, reason: 'missing' }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw) as unknown
+    } catch {
+      return { ok: false, reason: 'failed' }
+    }
+    const existing = readStoredGame(parsed)
+    if (!existing || existing.id !== gameId) return { ok: false, reason: 'missing' }
+    const next = JSON.stringify(applyGameNotePatch(existing, patch))
+    if (next === raw || await store.replace(key, raw, next)) return { ok: true }
+  }
+  return { ok: false, reason: 'failed' }
+}
+
 export async function handleClubRequest(store: ClubStore, body: unknown): Promise<ClubResponse> {
   if (!body || typeof body !== 'object') return { ok: false, reason: 'failed' }
   const request = body as {
@@ -335,9 +360,8 @@ export async function handleClubRequest(store: ClubStore, body: unknown): Promis
       const patch = readNotePatch(request.patch)
       if (!patch) return { ok: false, reason: 'failed' }
       const key = `game/${club.readHash}/${request.gameId}`
-      const existing = await loadGame(store, key)
-      if (!existing || existing.id !== request.gameId) return { ok: false, reason: 'missing' }
-      await store.set(key, JSON.stringify(applyGameNotePatch(existing, patch)))
+      const wrote = await writeNote(store, key, request.gameId, patch)
+      if (!wrote.ok) return wrote
     } else if (request.op === 'delete') {
       if (typeof request.gameId !== 'string' || !request.gameId) return { ok: false, reason: 'failed' }
       await store.delete(`game/${club.readHash}/${request.gameId}`)
@@ -369,6 +393,11 @@ export function createMemoryClubStore(): ClubStore {
     },
     async set(key, value) {
       data.set(key, value)
+    },
+    async replace(key, expected, value) {
+      if (data.get(key) !== expected) return false
+      data.set(key, value)
+      return true
     },
     async delete(key) {
       data.delete(key)

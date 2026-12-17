@@ -113,6 +113,84 @@ test('updating notes merges only the changed field and does not restore a delete
   assert.equal(refreshed.club.games.length, 0)
 })
 
+test('overlapping note updates keep both scores', async () => {
+  const store = createMemoryClubStore()
+  const initial: Game = {
+    ...sample,
+    players: [
+      { name: 'Alex', buyIns: 1, left: 400, net: 200 },
+      { name: 'Sam', buyIns: 1, left: 0, net: -200 },
+    ],
+  }
+  const created = await handleClubRequest(store, { op: 'create', name: 'Overlap', readPassword: 'notes3', games: [initial] })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+  const [alex, sam] = await Promise.all([
+    handleClubRequest(store, {
+      op: 'updateNotes',
+      token: created.token,
+      gameId: initial.id,
+      patch: { vibe: { name: 'Alex', score: 5 } },
+    }),
+    handleClubRequest(store, {
+      op: 'updateNotes',
+      token: created.token,
+      gameId: initial.id,
+      patch: { vibe: { name: 'Sam', score: 2 } },
+    }),
+  ])
+  assert.equal(alex.ok, true)
+  assert.equal(sam.ok, true)
+  const refreshed = await handleClubRequest(store, { op: 'refresh', token: created.token })
+  assert.equal(refreshed.ok, true)
+  if (!refreshed.ok) return
+  assert.equal(refreshed.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 5)
+  assert.equal(refreshed.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
+})
+
+test('a note write that loses the race does not restore a deleted game', async () => {
+  const store = createMemoryClubStore()
+  const created = await handleClubRequest(store, { op: 'create', name: 'Race', readPassword: 'notes4', games: [sample] })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let held = false
+  const racing: ClubStore = {
+    get: (key) => store.get(key),
+    setNew: (key, value) => store.setNew(key, value),
+    set: (key, value) => store.set(key, value),
+    replace: async (key, expected, value) => {
+      if (!held && key.includes(sample.id)) {
+        held = true
+        await gate
+      }
+      return store.replace(key, expected, value)
+    },
+    delete: (key) => store.delete(key),
+    list: (prefix) => store.list(prefix),
+  }
+  const writing = handleClubRequest(racing, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: sample.id,
+    patch: { comment: 'Too late' },
+  })
+  for (let turn = 0; turn < 20 && !held; turn += 1) await Promise.resolve()
+  assert.equal(held, true)
+  const deleted = await handleClubRequest(store, { op: 'delete', token: created.token, gameId: sample.id })
+  assert.equal(deleted.ok, true)
+  release()
+  const written = await writing
+  assert.equal(written.ok, false)
+  const refreshed = await handleClubRequest(store, { op: 'refresh', token: created.token })
+  assert.equal(refreshed.ok, true)
+  if (!refreshed.ok) return
+  assert.equal(refreshed.club.games.length, 0)
+})
+
 test('a club and its games stay on the server', async () => {
   const store = createMemoryClubStore()
   const created = await handleClubRequest(store, {
@@ -307,6 +385,7 @@ test('a failed create releases the club name', async () => {
       if (failWrites && key.startsWith('game/')) throw new Error('disk')
       await store.set(key, value)
     },
+    replace: (key, expected, value) => store.replace(key, expected, value),
     delete: (key) => store.delete(key),
     list: (prefix) => store.list(prefix),
   }
