@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { avatarInitials, avatarKey, avatarsFor, isAvatarImage, readAvatarFile } from './avatar'
 import {
   applyGameNotePatch,
@@ -94,15 +94,20 @@ function VibeField({
   name,
   score,
   onScore,
+  committers,
 }: {
   name: string
   score: number | undefined
   onScore: (score: number | null) => void
+  committers: RefObject<Set<() => void>>
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const draftRef = useRef<string | null>(null)
+  draftRef.current = draft
   const shown = draft ?? (score === undefined ? '' : String(score))
 
   function commit(raw: string) {
+    draftRef.current = null
     setDraft(null)
     const trimmed = raw.trim()
     if (!trimmed) {
@@ -115,15 +120,34 @@ function VibeField({
     onScore(next)
   }
 
+  const commitRef = useRef(() => {})
+  commitRef.current = () => {
+    if (draftRef.current !== null) commit(draftRef.current)
+  }
+
+  useEffect(() => {
+    const set = committers.current
+    const flush = () => commitRef.current()
+    set.add(flush)
+    return () => {
+      set.delete(flush)
+    }
+  }, [committers])
+
   return (
     <input
       className="vibe-score"
       inputMode="numeric"
       aria-label={`Vibe for ${name}`}
       placeholder="—"
+      size={3}
       maxLength={3}
       value={shown}
-      onChange={(event) => setDraft(event.target.value.replace(/\D/g, '').slice(0, 3))}
+      onChange={(event) => {
+        const next = event.target.value.replace(/\D/g, '').slice(0, 3)
+        draftRef.current = next
+        setDraft(next)
+      }}
       onBlur={(event) => commit(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
@@ -353,6 +377,7 @@ export function App() {
   const openSharedGameIdRef = useRef<string | null>(null)
   const commentForRef = useRef<string | null>(null)
   const commentDraftRef = useRef('')
+  const vibeCommitters = useRef(new Set<() => void>())
   const pendingNoteOps = useRef<PendingNoteOp[]>([])
   const noteOpSeq = useRef(0)
   const cancelledNoteGames = useRef(new Set<string>())
@@ -1297,6 +1322,7 @@ export function App() {
   function shareOpenGame() {
     if (!openGame) return
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    for (const flush of vibeCommitters.current) flush()
     commitComment()
     copyGameShare(openGame, 'open')
   }
@@ -1494,7 +1520,12 @@ export function App() {
                     {isSharedView ? (
                       <span className={player.vibe === undefined ? 'vibe-score is-empty' : 'vibe-score'}>{player.vibe ?? '—'}</span>
                     ) : (
-                      <VibeField name={player.name} score={player.vibe} onScore={(score) => setPlayerVibe(player.name, score)} />
+                      <VibeField
+                        name={player.name}
+                        score={player.vibe}
+                        onScore={(score) => setPlayerVibe(player.name, score)}
+                        committers={vibeCommitters}
+                      />
                     )}
                   </div>
                 </li>
