@@ -507,6 +507,7 @@ export function App() {
   const [openSharedGameId, setOpenSharedGameId] = useState<string | null>(null)
   const [confirmingGameId, setConfirmingGameId] = useState<string | null>(null)
   const [removingGameId, setRemovingGameId] = useState<string | null>(null)
+  const [removeError, setRemoveError] = useState('')
   const [shareFlash, setShareFlash] = useState('')
   const [shareFlashFor, setShareFlashFor] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -561,6 +562,8 @@ export function App() {
   const failedAvatarSaves = useRef(new Map<string, string>())
   const openGameIdRef = useRef<string | null>(null)
   const openSharedGameIdRef = useRef<string | null>(null)
+  const removingGameIdRef = useRef<string | null>(null)
+  const removeErrorRef = useRef('')
   const vibeCommitters = useRef(new Set<() => void>())
   const remarkCommitters = useRef(new Set<() => void>())
   const pendingNoteOps = useRef<PendingNoteOp[]>([])
@@ -631,7 +634,7 @@ export function App() {
       historyReturnGame.current = null
       setSharedView(readSharedView())
       setOpenSharedGameId(null)
-      setConfirmingGameId(null)
+      clearConfirmingGame()
     }
     function onPopState() {
       flushBeforeNavigation()
@@ -643,7 +646,7 @@ export function App() {
       const id = historyGameId()
       if (id) {
         setShareFlash('')
-        setConfirmingGameId(null)
+        clearConfirmingGame()
         if (locationSharesClub()) {
           setOpenSharedGameId(id)
           setOpenGameId(null)
@@ -662,7 +665,7 @@ export function App() {
       setOpenGameId(null)
       setOpenSharedGameId(null)
       setShareFlash('')
-      setConfirmingGameId(null)
+      if (!removeErrorRef.current) clearConfirmingGame()
       setHistoryOpen(true)
       setPage('club')
     }
@@ -721,6 +724,8 @@ export function App() {
   const sharedClubGame = sharedClub?.find((game) => game.id === openSharedGameId) ?? null
   openGameIdRef.current = openGameId
   openSharedGameIdRef.current = openSharedGameId
+  removingGameIdRef.current = removingGameId
+  removeErrorRef.current = removeError
   const shownClub = sharedClub ?? club
   const ranks = standings(shownClub)
   const roster = standings(club).map((row) => row.name)
@@ -756,6 +761,10 @@ export function App() {
       noteErrorRef.current = new Map()
       setNoteErrors(noteErrorRef.current)
       pendingNoteOps.current = []
+      setConfirmingGameId(null)
+      removeErrorRef.current = ''
+      setRemoveError('')
+      removingGameIdRef.current = null
       setRemovingGameId(null)
       draftPick.current += 1
       draftPhoto.current = null
@@ -1032,11 +1041,26 @@ export function App() {
     }
   }
 
+  function clearConfirmingGame() {
+    if (removingGameIdRef.current) return
+    setConfirmingGameId(null)
+    removeErrorRef.current = ''
+    setRemoveError('')
+  }
+
   function removeGame(id: string) {
-    if (!opened || removingGameId) return
+    if (!opened || removingGameIdRef.current) return
     const clubId = opened.id
+    removingGameIdRef.current = id
     setRemovingGameId(id)
-    setWriteError('')
+    removeErrorRef.current = ''
+    setRemoveError('')
+    const failRemoval = () => {
+      setConfirmingGameId(id)
+      setHistoryOpen(true)
+      removeErrorRef.current = 'Could not remove that game.'
+      setRemoveError('Could not remove that game.')
+    }
     // Serialize deletion with note writes. A failed delete must leave retryable edits intact.
     noteQueue.current = noteQueue.current.then(async () => {
       if (activeClubId.current !== clubId) return
@@ -1044,7 +1068,7 @@ export function App() {
         const removed = await clubClient.deleteGame(opened, id, '')
         if (activeClubId.current !== clubId) return
         if (!removed.ok) {
-          setWriteError('Could not remove that game.')
+          failRemoval()
           return
         }
         clearCommentDraft(id)
@@ -1054,9 +1078,12 @@ export function App() {
         setConfirmingGameId((current) => current === id ? null : current)
         setOpenGameId((current) => current === id ? null : current)
       } catch {
-        if (activeClubId.current === clubId) setWriteError('Could not remove that game.')
+        if (activeClubId.current === clubId) failRemoval()
       } finally {
-        if (activeClubId.current === clubId) setRemovingGameId(null)
+        if (activeClubId.current === clubId) {
+          removingGameIdRef.current = null
+          setRemovingGameId(null)
+        }
       }
     })
   }
@@ -1315,7 +1342,7 @@ export function App() {
     setPage('club')
     setOpenGameId(null)
     setHistoryOpen(false)
-    setConfirmingGameId(null)
+    clearConfirmingGame()
     setShareFlash('')
   }
 
@@ -1362,7 +1389,7 @@ export function App() {
   function openGameDetail(id: string, returnScroll?: number) {
     clubScroll.current = returnScroll ?? window.scrollY
     historyReturnGame.current = returnScroll === undefined ? id : null
-    setConfirmingGameId(null)
+    clearConfirmingGame()
     if (sharedClub) {
       setOpenSharedGameId(id)
     } else {
@@ -1393,7 +1420,7 @@ export function App() {
     setOpenGameId(null)
     setOpenSharedGameId(null)
     setShareFlash('')
-    setConfirmingGameId(null)
+    if (!removeErrorRef.current) clearConfirmingGame()
     setHistoryOpen(true)
   }
 
@@ -1500,12 +1527,12 @@ export function App() {
   }
 
   function shareListedGame(game: Game) {
-    setConfirmingGameId(null)
+    clearConfirmingGame()
     copyGameShare(game, game.id)
   }
 
   function shareClub() {
-    setConfirmingGameId(null)
+    clearConfirmingGame()
     const clubId = activeClubId.current
     const url = (async () => {
       await noteQueue.current.catch(() => undefined)
@@ -1928,7 +1955,7 @@ export function App() {
                     aria-expanded={historyOpen}
                     onClick={() => {
                       setHistoryOpen((open) => !open)
-                      setConfirmingGameId(null)
+                      clearConfirmingGame()
                     }}
                   >
                     Game history
@@ -1948,15 +1975,12 @@ export function App() {
                         }}
                       >
                         <p>Remove <strong>{game.title || formatPlayedAt(game.playedAt)}</strong>?</p>
-                        {writeError ? <p className="share-note">{writeError}</p> : null}
+                        {removeError ? <p className="share-note" role="alert">{removeError}</p> : null}
                         <button
                           type="button"
                           className="cancel"
                           disabled={removingGameId === game.id}
-                          onClick={() => {
-                            setConfirmingGameId(null)
-                            setWriteError('')
-                          }}
+                          onClick={clearConfirmingGame}
                         >
                           Cancel
                         </button>
@@ -1981,7 +2005,16 @@ export function App() {
                           {shareLabel(game.id, 'Share')}
                         </button>
                         {sharedClub || !opened ? null : (
-                          <button type="button" className="remove" disabled={Boolean(removingGameId)} onClick={() => setConfirmingGameId(game.id)}>
+                          <button
+                            type="button"
+                            className="remove"
+                            disabled={Boolean(removingGameId)}
+                            onClick={() => {
+                              setConfirmingGameId(game.id)
+                              removeErrorRef.current = ''
+                              setRemoveError('')
+                            }}
+                          >
                             Remove
                           </button>
                         )}
