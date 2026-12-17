@@ -1,5 +1,5 @@
 import { readAvatarMap, type AvatarMap } from './avatar.ts'
-import { readGameComment, readVibe, wholeNumber, type Game, type GamePlayer } from './ledger.ts'
+import { readGameComment, readPlayerRemarks, readVibe, wholeNumber, type Game, type GamePlayer } from './ledger.ts'
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = ''
@@ -30,14 +30,18 @@ function positive(value: unknown): number | null {
 
 function parseSharedPlayer(value: unknown): GamePlayer | null {
   if (!value || typeof value !== 'object') return null
-  const record = value as { name?: unknown; buyIns?: unknown; left?: unknown; net?: unknown; vibe?: unknown }
+  const record = value as { name?: unknown; buyIns?: unknown; left?: unknown; net?: unknown; vibe?: unknown; remarks?: unknown }
   const name = typeof record.name === 'string' ? record.name.trim() : ''
   const buyIns = wholeNumber(typeof record.buyIns === 'number' ? record.buyIns : -1)
   const left = wholeNumber(typeof record.left === 'number' ? record.left : -1)
   const net = signed(record.net)
   if (!name || buyIns === null || left === null || net === null) return null
+  const player: GamePlayer = { name, buyIns, left, net }
   const vibe = readVibe(record.vibe)
-  return vibe !== undefined ? { name, buyIns, left, net, vibe } : { name, buyIns, left, net }
+  if (vibe !== undefined) player.vibe = vibe
+  const remarks = readPlayerRemarks(record.remarks)
+  if (remarks) player.remarks = remarks
+  return player
 }
 
 function parseSharedGame(value: unknown): Game | null {

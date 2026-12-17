@@ -6,9 +6,12 @@ import {
   formatSigned,
   GAME_COMMENT_LIMIT,
   newId,
+  PLAYER_REMARK_CAP,
+  PLAYER_REMARK_LIMIT,
   playerNet,
   playersByNet,
   readGameComment,
+  readPlayerRemarks,
   readVibe,
   recordGame,
   standings,
@@ -223,4 +226,57 @@ test('applying a note patch updates only the requested player vibe or comment', 
   const clearedComment = applyGameNotePatch(updatedComment, { comment: '   ' })
   assert.equal(clearedComment.comment, undefined)
   assert.equal(clearedComment.players[1]?.vibe, 2)
+})
+
+test('a player can collect many comments without touching the score or the game note', () => {
+  const base = {
+    id: 'g1',
+    title: 'Friday',
+    playedAt: '2026-11-08T12:00:00.000Z',
+    oneBuyIn: 200,
+    players: [
+      { name: 'Alex', buyIns: 1, left: 400, net: 200, vibe: 40 },
+      { name: 'Sam', buyIns: 1, left: 0, net: -200 },
+    ],
+    comment: 'Good game.',
+  }
+  const first = applyGameNotePatch(base, { remark: { name: 'alex', id: 'r1', text: '  Too loose  on the river.  ' } })
+  assert.deepEqual(first.players[0]?.remarks, [{ id: 'r1', text: 'Too loose on the river.' }])
+  assert.equal(first.players[0]?.vibe, 40)
+  assert.equal(first.comment, 'Good game.')
+  assert.equal(first.players[1]?.remarks, undefined)
+
+  const second = applyGameNotePatch(first, { remark: { name: 'Alex', id: 'r2', text: 'Called every street' } })
+  assert.deepEqual(second.players[0]?.remarks, [
+    { id: 'r1', text: 'Too loose on the river.' },
+    { id: 'r2', text: 'Called every street' },
+  ])
+  const replayed = applyGameNotePatch(second, { remark: { name: 'Alex', id: 'r1', text: 'A different line' } })
+  assert.equal(replayed.players[0]?.remarks?.length, 2)
+  assert.equal(replayed.players[0]?.remarks?.[0]?.text, 'Too loose on the river.')
+
+  const removed = applyGameNotePatch(replayed, { remark: { name: 'Alex', id: 'r1', text: null } })
+  assert.deepEqual(removed.players[0]?.remarks, [{ id: 'r2', text: 'Called every street' }])
+  const cleared = applyGameNotePatch(removed, { remark: { name: 'Alex', id: 'r2', text: null } })
+  assert.equal(cleared.players[0]?.remarks, undefined)
+  assert.equal(cleared.players[0]?.vibe, 40)
+})
+
+test('player comments stay short and stop at the cap', () => {
+  assert.deepEqual(readPlayerRemarks([{ id: 'a', text: '  hi  ' }, { id: 'a', text: 'again' }, { id: ' ', text: 'nope' }]), [
+    { id: 'a', text: 'hi' },
+  ])
+  assert.equal(readPlayerRemarks('nope'), undefined)
+  let game = {
+    id: 'g1',
+    title: '',
+    playedAt: '2026-11-08T12:00:00.000Z',
+    oneBuyIn: 200,
+    players: [{ name: 'Alex', buyIns: 1, left: 400, net: 200 }],
+  }
+  for (let index = 0; index < PLAYER_REMARK_CAP + 2; index += 1) {
+    game = applyGameNotePatch(game, { remark: { name: 'Alex', id: `r${index}`, text: 'x'.repeat(PLAYER_REMARK_LIMIT + 10) } })
+  }
+  assert.equal(game.players[0]?.remarks?.length, PLAYER_REMARK_CAP)
+  assert.equal(game.players[0]?.remarks?.[0]?.text.length, PLAYER_REMARK_LIMIT)
 })

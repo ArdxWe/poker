@@ -1,6 +1,6 @@
 import { avatarsFor, avatarKey, isAvatarImage, readAvatarMap, AVATAR_LIMIT, type AvatarMap } from '../avatar.ts'
 import { digestSecret } from '../clubs.ts'
-import { applyGameNotePatch, readVibe, type Game, type GameNotePatch } from '../ledger.ts'
+import { applyGameNotePatch, readPlayerRemarkText, readRemarkId, readVibe, type Game, type GameNotePatch } from '../ledger.ts'
 import {
   SHARE_ID_PATTERN,
   newShareId,
@@ -212,7 +212,7 @@ export async function handleClubApiRequest(
 
 function readNotePatch(value: unknown): GameNotePatch | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const record = value as { vibe?: unknown; comment?: unknown }
+  const record = value as { vibe?: unknown; comment?: unknown; remark?: unknown }
   const patch: GameNotePatch = {}
   let hasField = false
   if (record.vibe !== undefined) {
@@ -232,6 +232,21 @@ function readNotePatch(value: unknown): GameNotePatch | null {
   if ('comment' in record && record.comment !== undefined) {
     if (record.comment !== null && typeof record.comment !== 'string') return null
     patch.comment = record.comment
+    hasField = true
+  }
+  if (record.remark !== undefined) {
+    if (!record.remark || typeof record.remark !== 'object' || Array.isArray(record.remark)) return null
+    const remark = record.remark as { name?: unknown; id?: unknown; text?: unknown }
+    const name = typeof remark.name === 'string' ? remark.name.trim() : ''
+    const id = readRemarkId(remark.id)
+    if (!name || !id) return null
+    if (remark.text === null) {
+      patch.remark = { name, id, text: null }
+    } else {
+      const text = readPlayerRemarkText(remark.text)
+      if (!text) return null
+      patch.remark = { name, id, text }
+    }
     hasField = true
   }
   return hasField ? patch : null

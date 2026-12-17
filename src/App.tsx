@@ -7,9 +7,12 @@ import {
   formatSigned,
   GAME_COMMENT_LIMIT,
   newId,
+  PLAYER_REMARK_CAP,
+  PLAYER_REMARK_LIMIT,
   playerNet,
   playersByNet,
   readGameComment,
+  readPlayerRemarkText,
   recordGame,
   standings,
   summarize,
@@ -18,6 +21,7 @@ import {
   wholeNumber,
   type Game,
   type GameNotePatch,
+  type GamePlayer,
   type Session,
 } from './ledger'
 import {
@@ -85,9 +89,14 @@ type PendingNoteOp = {
   patch: GameNotePatch
 }
 
+type NoteKind = 'vibe' | 'comment' | 'remark'
+
 type GameNoteError = {
   vibe?: string
   comment?: string
+  remark?: string
+  remarkName?: string
+  remarkText?: string
 }
 
 function VibeField({
@@ -153,6 +162,122 @@ function VibeField({
         if (event.key === 'Enter') event.currentTarget.blur()
       }}
     />
+  )
+}
+
+function RemarkComposer({
+  name,
+  restore,
+  onRestore,
+  onAdd,
+  committers,
+}: {
+  name: string
+  restore?: string
+  onRestore: () => void
+  onAdd: (text: string) => void
+  committers: RefObject<Set<() => void>>
+}) {
+  const [draft, setDraft] = useState('')
+  const draftRef = useRef('')
+  draftRef.current = draft
+  const onRestoreRef = useRef(onRestore)
+  onRestoreRef.current = onRestore
+
+  function commit() {
+    const text = readPlayerRemarkText(draftRef.current)
+    if (!text) return
+    draftRef.current = ''
+    setDraft('')
+    onAdd(text)
+  }
+
+  const commitRef = useRef(commit)
+  commitRef.current = commit
+
+  useEffect(() => {
+    const set = committers.current
+    const flush = () => commitRef.current()
+    set.add(flush)
+    return () => {
+      set.delete(flush)
+    }
+  }, [committers])
+
+  useEffect(() => {
+    if (!restore || readPlayerRemarkText(draftRef.current)) return
+    draftRef.current = restore
+    setDraft(restore)
+    onRestoreRef.current()
+  }, [restore])
+
+  return (
+    <input
+      className="player-remark-input"
+      aria-label={`Comment on ${name}`}
+      placeholder="Add a comment"
+      maxLength={PLAYER_REMARK_LIMIT}
+      value={draft}
+      onChange={(event) => {
+        const next = event.target.value.slice(0, PLAYER_REMARK_LIMIT)
+        draftRef.current = next
+        setDraft(next)
+      }}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          commit()
+        }
+      }}
+    />
+  )
+}
+
+function PlayerRemarks({
+  player,
+  readOnly,
+  error,
+  onAdd,
+  onRemove,
+  onRestore,
+  committers,
+}: {
+  player: GamePlayer
+  readOnly: boolean
+  error?: GameNoteError
+  onAdd: (text: string) => void
+  onRemove: (id: string) => void
+  onRestore: () => void
+  committers: RefObject<Set<() => void>>
+}) {
+  const remarks = player.remarks ?? []
+  if (readOnly && remarks.length === 0) return null
+  const key = player.name.trim().toLocaleLowerCase()
+  const ownError = error?.remarkName?.trim().toLocaleLowerCase() === key ? error : undefined
+  return (
+    <div className="player-remarks">
+      {remarks.map((remark) => (
+        <div className="player-remark" key={remark.id}>
+          <p>{remark.text}</p>
+          {readOnly ? null : (
+            <button type="button" aria-label={`Remove comment on ${player.name}`} onClick={() => onRemove(remark.id)}>
+              ×
+            </button>
+          )}
+        </div>
+      ))}
+      {readOnly || remarks.length >= PLAYER_REMARK_CAP ? null : (
+        <RemarkComposer
+          name={player.name}
+          restore={ownError?.remarkText}
+          onRestore={onRestore}
+          onAdd={onAdd}
+          committers={committers}
+        />
+      )}
+      {ownError?.remark ? <p className="share-note" role="alert">{ownError.remark}</p> : null}
+    </div>
   )
 }
 
@@ -378,6 +503,7 @@ export function App() {
   const commentForRef = useRef<string | null>(null)
   const commentDraftRef = useRef('')
   const vibeCommitters = useRef(new Set<() => void>())
+  const remarkCommitters = useRef(new Set<() => void>())
   const pendingNoteOps = useRef<PendingNoteOp[]>([])
   const noteOpSeq = useRef(0)
   const cancelledNoteGames = useRef(new Set<string>())
@@ -932,7 +1058,16 @@ export function App() {
     return openGame ? withPendingNotes(openGame) : null
   }
 
-  function setGameNoteError(gameId: string, kind: 'vibe' | 'comment', message: string) {
+  function noteStillOpen(error: GameNoteError): boolean {
+    return Boolean(error.vibe || error.comment || error.remark)
+  }
+
+  function setGameNoteError(
+    gameId: string,
+    kind: NoteKind,
+    message: string,
+    remark?: { name: string; text?: string },
+  ) {
     const current = noteErrorRef.current
     const existing = current[gameId]
     let next = current
@@ -940,22 +1075,45 @@ export function App() {
       if (existing?.[kind]) {
         const nextGame = { ...existing }
         delete nextGame[kind]
+        if (kind === 'remark') {
+          delete nextGame.remarkName
+          delete nextGame.remarkText
+        }
         next = { ...current }
-        if (nextGame.vibe || nextGame.comment) next[gameId] = nextGame
+        if (noteStillOpen(nextGame)) next[gameId] = nextGame
         else delete next[gameId]
       }
-    } else if (existing?.[kind] !== message) {
-      next = { ...current, [gameId]: { ...existing, [kind]: message } }
+    } else if (
+      existing?.[kind] !== message
+      || (kind === 'remark' && (existing?.remarkName !== remark?.name || existing?.remarkText !== remark?.text))
+    ) {
+      const nextGame: GameNoteError = { ...existing, [kind]: message }
+      if (kind === 'remark') {
+        nextGame.remarkName = remark?.name
+        if (remark?.text) nextGame.remarkText = remark.text
+        else delete nextGame.remarkText
+      }
+      next = { ...current, [gameId]: nextGame }
     }
     noteErrorRef.current = next
     if (next !== current) setNoteErrors(next)
+  }
+
+  function clearRemarkRestore(gameId: string) {
+    const current = noteErrorRef.current
+    const existing = current[gameId]
+    if (!existing?.remarkText) return
+    const nextGame = { ...existing }
+    delete nextGame.remarkText
+    noteErrorRef.current = { ...current, [gameId]: nextGame }
+    setNoteErrors(noteErrorRef.current)
   }
 
   function queueGameNote(gameId: string, patch: GameNotePatch, options?: { commentRaw?: string }) {
     const club = opened
     if (!club) return
     const clubId = club.id
-    const kind: 'vibe' | 'comment' = 'comment' in patch ? 'comment' : 'vibe'
+    const kind: NoteKind = patch.remark ? 'remark' : 'comment' in patch ? 'comment' : 'vibe'
     const op: PendingNoteOp = { id: ++noteOpSeq.current, clubId, gameId, patch }
     pendingNoteOps.current = [...pendingNoteOps.current, op]
     setNoteTick((tick) => tick + 1)
@@ -968,8 +1126,18 @@ export function App() {
           if (saved.reason === 'missing') {
             setGameNoteError(gameId, 'vibe', '')
             setGameNoteError(gameId, 'comment', '')
+            setGameNoteError(gameId, 'remark', '')
           } else if (openGameIdRef.current === gameId) {
-            setGameNoteError(gameId, kind, 'Could not save.')
+            if (kind === 'remark' && patch.remark) {
+              setGameNoteError(
+                gameId,
+                'remark',
+                'Could not save.',
+                patch.remark.text ? { name: patch.remark.name, text: patch.remark.text } : { name: patch.remark.name },
+              )
+            } else {
+              setGameNoteError(gameId, kind, 'Could not save.')
+            }
           }
           return
         }
@@ -994,7 +1162,16 @@ export function App() {
         setOffline(false)
       } catch {
         if (activeClubId.current === clubId && !cancelledNoteGames.current.has(gameId) && openGameIdRef.current === gameId) {
-          setGameNoteError(gameId, kind, 'Could not save.')
+          if (kind === 'remark' && patch.remark) {
+            setGameNoteError(
+              gameId,
+              'remark',
+              'Could not save.',
+              patch.remark.text ? { name: patch.remark.name, text: patch.remark.text } : { name: patch.remark.name },
+            )
+          } else {
+            setGameNoteError(gameId, kind, 'Could not save.')
+          }
         }
       } finally {
         pendingNoteOps.current = pendingNoteOps.current.filter((item) => item.id !== op.id)
@@ -1010,6 +1187,25 @@ export function App() {
     const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
     if (!target || target.vibe === score || (score === null && target.vibe === undefined)) return
     queueGameNote(current.id, { vibe: { name: target.name, score } })
+  }
+
+  function addPlayerRemark(name: string, text: string) {
+    const current = editableGame()
+    if (!current) return
+    const key = name.trim().toLocaleLowerCase()
+    const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
+    const cleaned = readPlayerRemarkText(text)
+    if (!target || !cleaned || (target.remarks?.length ?? 0) >= PLAYER_REMARK_CAP) return
+    queueGameNote(current.id, { remark: { name: target.name, id: newId(), text: cleaned } })
+  }
+
+  function removePlayerRemark(name: string, id: string) {
+    const current = editableGame()
+    if (!current) return
+    const key = name.trim().toLocaleLowerCase()
+    const target = current.players.find((player) => player.name.trim().toLocaleLowerCase() === key)
+    if (!target?.remarks?.some((remark) => remark.id === id)) return
+    queueGameNote(current.id, { remark: { name: target.name, id, text: null } })
   }
 
   function commentValue(game: Game): string {
@@ -1302,7 +1498,7 @@ export function App() {
     const url = (async () => {
       await noteQueue.current.catch(() => undefined)
       const problem = noteErrorRef.current[game.id]
-      if (problem?.comment || problem?.vibe) throw new Error('note')
+      if (problem?.comment || problem?.vibe || problem?.remark) throw new Error('note')
       const cachedClub = clubClient.cached()
       const latestClub = cachedClub?.id === clubId ? cachedClub : (openedRef.current?.id === clubId ? openedRef.current : null)
       const latestGame = latestClub?.games.find((item) => item.id === game.id)
@@ -1323,6 +1519,7 @@ export function App() {
     if (!openGame) return
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     for (const flush of vibeCommitters.current) flush()
+    for (const flush of remarkCommitters.current) flush()
     commitComment()
     copyGameShare(openGame, 'open')
   }
@@ -1528,6 +1725,15 @@ export function App() {
                       />
                     )}
                   </div>
+                  <PlayerRemarks
+                    player={player}
+                    readOnly={isSharedView}
+                    error={noteErrors[(liveGame ?? displayedGame).id]}
+                    onAdd={(text) => addPlayerRemark(player.name, text)}
+                    onRemove={(id) => removePlayerRemark(player.name, id)}
+                    onRestore={() => clearRemarkRestore((liveGame ?? displayedGame).id)}
+                    committers={remarkCommitters}
+                  />
                 </li>
               )
             })}

@@ -107,6 +107,61 @@ test('updating notes merges only the changed field and does not restore a delete
   assert.equal(withComment.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 0)
   assert.equal(withComment.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
 
+  const firstRemark = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { remark: { name: 'Alex', id: 'r1', text: '  Too loose.  ' } },
+  })
+  assert.equal(firstRemark.ok, true)
+  if (!firstRemark.ok) return
+  const secondRemark = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { remark: { name: 'alex', id: 'r2', text: 'Called light' } },
+  })
+  assert.equal(secondRemark.ok, true)
+  if (!secondRemark.ok) return
+  const alex = secondRemark.club.games[0]?.players.find((player) => player.name === 'Alex')
+  assert.deepEqual(alex?.remarks, [
+    { id: 'r1', text: 'Too loose.' },
+    { id: 'r2', text: 'Called light' },
+  ])
+  assert.equal(alex?.vibe, 0)
+  assert.equal(secondRemark.club.games[0]?.comment, 'Wild river.')
+  assert.equal(secondRemark.club.games[0]?.players.find((player) => player.name === 'Sam')?.remarks, undefined)
+
+  const replayed = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { remark: { name: 'Alex', id: 'r1', text: 'Should not duplicate' } },
+  })
+  assert.equal(replayed.ok, true)
+  if (!replayed.ok) return
+  assert.equal(replayed.club.games[0]?.players.find((player) => player.name === 'Alex')?.remarks?.length, 2)
+
+  const removed = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { remark: { name: 'Alex', id: 'r1', text: null } },
+  })
+  assert.equal(removed.ok, true)
+  if (!removed.ok) return
+  assert.deepEqual(removed.club.games[0]?.players.find((player) => player.name === 'Alex')?.remarks, [
+    { id: 'r2', text: 'Called light' },
+  ])
+
+  const rejected = await handleClubRequest(store, {
+    op: 'updateNotes',
+    token: created.token,
+    gameId: initial.id,
+    patch: { remark: { name: 'Alex', id: 'r3', text: '   ' } },
+  })
+  assert.deepEqual(rejected, { ok: false, reason: 'failed' })
+
   const deleted = await handleClubRequest(store, { op: 'delete', token: created.token, gameId: initial.id })
   assert.equal(deleted.ok, true)
 
@@ -157,6 +212,34 @@ test('overlapping note updates keep both scores', async () => {
   if (!refreshed.ok) return
   assert.equal(refreshed.club.games[0]?.players.find((player) => player.name === 'Alex')?.vibe, 5)
   assert.equal(refreshed.club.games[0]?.players.find((player) => player.name === 'Sam')?.vibe, 2)
+})
+
+test('overlapping comments on one player both stay', async () => {
+  const store = createMemoryClubStore()
+  const created = await handleClubRequest(store, { op: 'create', name: 'Remarks', readPassword: 'notes5', games: [sample] })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+  const [first, second] = await Promise.all([
+    handleClubRequest(store, {
+      op: 'updateNotes',
+      token: created.token,
+      gameId: sample.id,
+      patch: { remark: { name: 'Alex', id: 'r1', text: 'First' } },
+    }),
+    handleClubRequest(store, {
+      op: 'updateNotes',
+      token: created.token,
+      gameId: sample.id,
+      patch: { remark: { name: 'Alex', id: 'r2', text: 'Second' } },
+    }),
+  ])
+  assert.equal(first.ok, true)
+  assert.equal(second.ok, true)
+  const refreshed = await handleClubRequest(store, { op: 'refresh', token: created.token })
+  assert.equal(refreshed.ok, true)
+  if (!refreshed.ok) return
+  const remarks = refreshed.club.games[0]?.players[0]?.remarks ?? []
+  assert.deepEqual(remarks.map((remark) => remark.text).sort(), ['First', 'Second'])
 })
 
 test('a note write that loses the race does not restore a deleted game', async () => {

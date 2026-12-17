@@ -49,6 +49,28 @@ test('a share keeps each vibe and the game comment', () => {
   assert.equal(messy?.players[0]?.vibe, undefined)
 })
 
+test('a share keeps every comment on a player', () => {
+  const noted = {
+    ...sample,
+    players: sample.players.map((player, index) => (
+      index === 0
+        ? { ...player, remarks: [{ id: 'r1', text: 'Too loose.' }, { id: 'r2', text: 'Nice bluff.' }] }
+        : player
+    )),
+  }
+  assert.deepEqual(decodeGameShare(encodeGameShare(noted)), noted)
+  const messy = decodeGameShare(encodeGameShare({
+    ...noted,
+    players: noted.players.map((player, index) => (
+      index === 0
+        ? { ...player, remarks: [{ id: 'r1', text: '   ' }, { id: 'ok', text: 'Kept' }, { text: 'no id' }] }
+        : player
+    )),
+  }))
+  assert.deepEqual(messy?.players[0]?.remarks, [{ id: 'ok', text: 'Kept' }])
+  assert.equal(messy?.players[1]?.remarks, undefined)
+})
+
 test('a share url puts the token in the hash', () => {
   const url = buildShareUrl(sample, 'https://example.com', '/')
   assert.match(url, /^https:\/\/example\.com\/#g=/)

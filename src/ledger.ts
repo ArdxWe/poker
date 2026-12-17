@@ -84,6 +84,44 @@ export function readGameComment(value: unknown): string | undefined {
   return comment ? comment : undefined
 }
 
+export const PLAYER_REMARK_LIMIT = 140
+export const PLAYER_REMARK_CAP = 20
+
+export type PlayerRemark = {
+  id: string
+  text: string
+}
+
+export function readRemarkId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const id = value.trim()
+  if (!id || id.length > 80 || /[\s\u0000-\u001f]/.test(id)) return undefined
+  return id
+}
+
+export function readPlayerRemarkText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.replace(/\s+/g, ' ').trim().slice(0, PLAYER_REMARK_LIMIT).trim()
+  return text ? text : undefined
+}
+
+export function readPlayerRemarks(value: unknown): PlayerRemark[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const seen = new Set<string>()
+  const remarks: PlayerRemark[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as { id?: unknown; text?: unknown }
+    const id = readRemarkId(record.id)
+    const text = readPlayerRemarkText(record.text)
+    if (!id || !text || seen.has(id)) continue
+    seen.add(id)
+    remarks.push({ id, text })
+    if (remarks.length >= PLAYER_REMARK_CAP) break
+  }
+  return remarks.length > 0 ? remarks : undefined
+}
+
 export type GamePlayer = {
   name: string
   buyIns: number
@@ -91,6 +129,8 @@ export type GamePlayer = {
   net: number
   /** Temperament for this game, from 0 to 100. Omitted until someone scores it. */
   vibe?: VibeScore
+  /** Comments left on this player for this game. Omitted when nobody has written one. */
+  remarks?: PlayerRemark[]
 }
 
 export type Game = {
@@ -106,6 +146,8 @@ export type Game = {
 export type GameNotePatch = {
   vibe?: { name: string; score: VibeScore | null }
   comment?: string | null
+  /** Add a comment when `text` is a string. Remove that comment when `text` is null. */
+  remark?: { name: string; id: string; text: string | null }
 }
 
 export function applyGameNotePatch(game: Game, patch: GameNotePatch): Game {
@@ -121,6 +163,29 @@ export function applyGameNotePatch(game: Game, patch: GameNotePatch): Game {
         return cleared
       }
       return { ...player, vibe: score }
+    })
+    next = { ...next, players }
+  }
+  if (patch.remark) {
+    const key = nameKey(patch.remark.name)
+    const remarkId = patch.remark.id
+    const remarkText = patch.remark.text
+    const players = next.players.map((player) => {
+      if (nameKey(player.name) !== key) return player
+      const remarks = player.remarks ?? []
+      if (remarkText === null) {
+        const kept = remarks.filter((remark) => remark.id !== remarkId)
+        if (kept.length === remarks.length) return player
+        if (kept.length === 0) {
+          const cleared = { ...player }
+          delete cleared.remarks
+          return cleared
+        }
+        return { ...player, remarks: kept }
+      }
+      const text = readPlayerRemarkText(remarkText)
+      if (!text || remarks.some((remark) => remark.id === remarkId) || remarks.length >= PLAYER_REMARK_CAP) return player
+      return { ...player, remarks: [...remarks, { id: remarkId, text }] }
     })
     next = { ...next, players }
   }
