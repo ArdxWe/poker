@@ -23,7 +23,7 @@ export const SHARE_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/
 export type ShareKind = 'game' | 'club'
 type ShareContext = { clubName?: string }
 export type GameShareSnapshot = ShareContext & { game: Game; avatars?: AvatarMap }
-export type ClubShareSnapshot = ShareContext & { games: Game[]; avatars?: AvatarMap }
+export type ClubShareSnapshot = ShareContext & { games: Game[]; clubId?: string; avatars?: AvatarMap }
 
 function readSnapshotAvatars(value: unknown): AvatarMap {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}

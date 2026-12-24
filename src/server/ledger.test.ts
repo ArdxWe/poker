@@ -253,6 +253,11 @@ test('game comments append concurrently, survive retries, and can be removed ind
   const snapshot = await handleClubApiRequest(store, { op: 'readGameShare', shareId: share.shareId })
   assert.ok(snapshot.ok && 'game' in snapshot)
   assert.deepEqual(snapshot.game, saved)
+  assert.equal((await handleClubRequest(store, { op: 'delete', token, gameId: sample.id })).ok, true)
+  assert.deepEqual(
+    await handleClubApiRequest(store, { op: 'readGameShare', shareId: share.shareId }),
+    { ok: false, reason: 'missing' },
+  )
 })
 
 test('overlapping comments on one player both stay', async () => {
@@ -409,7 +414,7 @@ test('short game shares expose only the saved snapshot, without a club session',
   const openShare = { op: 'readGameShare', shareId: created.shareId }
   assert.deepEqual(await handleClubApiRequest(store, openShare), { ok: true, game: sample, clubName: 'Owner' })
   assert.equal((await handleClubRequest(store, { op: 'delete', token: owner.token, gameId: sample.id })).ok, true)
-  assert.deepEqual(await handleClubApiRequest(store, openShare), { ok: true, game: sample, clubName: 'Owner' })
+  assert.deepEqual(await handleClubApiRequest(store, openShare), { ok: false, reason: 'missing' })
   assert.deepEqual(
     await handleClubApiRequest(store, { ...openShare, shareId: 'invalid' }),
     { ok: false, reason: 'missing' },
@@ -439,7 +444,7 @@ test('short club shares can publish a large read-only snapshot of a club', async
   const read = { op: 'readClubShare', shareId: created.shareId }
   assert.deepEqual(await handleClubApiRequest(store, read), { ok: true, games, clubName: 'Owner' })
   assert.equal((await handleClubRequest(store, { op: 'delete', token: owner.token, gameId: games[0].id })).ok, true)
-  assert.deepEqual(await handleClubApiRequest(store, read), { ok: true, games, clubName: 'Owner' })
+  assert.deepEqual(await handleClubApiRequest(store, read), { ok: true, games: games.slice(1), clubName: 'Owner' })
   assert.deepEqual(await handleClubApiRequest(store, { ...read, op: 'readGameShare' }), { ok: false, reason: 'missing' })
   const legacyShareId = 'legacyClubShare1'
   await store.set(`${SHARE_PREFIX}club/${legacyShareId}`, JSON.stringify(games))
