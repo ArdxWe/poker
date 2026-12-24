@@ -148,7 +148,7 @@ async function sessionClub(store: ClubStore, session: unknown): Promise<ClubRow 
 async function saveShare(
   store: ClubStore,
   kind: ShareKind,
-  snapshot: (Game & { clubName: string }) | ClubShareSnapshot,
+  snapshot: (Game & { clubName: string; clubId?: string }) | ClubShareSnapshot,
 ): Promise<CreateShareResponse> {
   const shareId = newShareId()
   const stored = await store.setNew(`${SHARE_PREFIX}${kind}/${shareId}`, JSON.stringify(snapshot))
@@ -170,7 +170,9 @@ async function createGameShare(store: ClubStore, session: unknown, gameId: unkno
   ])
   if (!club || !game || game.id !== gameId) return { ok: false, reason: 'missing' }
   const avatars = avatarsFor(await loadAvatars(store, readHash), game.players.map((player) => player.name))
-  const snapshot = Object.keys(avatars).length > 0 ? { ...game, clubName: club.name, avatars } : { ...game, clubName: club.name }
+  const snapshot = Object.keys(avatars).length > 0
+    ? { ...game, clubName: club.name, clubId: readHash, avatars }
+    : { ...game, clubName: club.name, clubId: readHash }
   return saveShare(store, 'game', snapshot)
 }
 
@@ -181,19 +183,40 @@ async function createClubShare(store: ClubStore, session: unknown): Promise<Crea
   const names = club.games.flatMap((game) => game.players.map((player) => player.name))
   const avatars = avatarsFor(club.avatars, names)
   const snapshot = Object.keys(avatars).length > 0
-    ? { games: club.games, clubName: club.name, avatars }
-    : { games: club.games, clubName: club.name }
+    ? { games: club.games, clubName: club.name, clubId: club.readHash, avatars }
+    : { games: club.games, clubName: club.name, clubId: club.readHash }
   return saveShare(store, 'club', snapshot)
 }
 
+function shareClubId(value: unknown): string | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const clubId = (value as { clubId?: unknown }).clubId
+  return typeof clubId === 'string' && clubId ? clubId : null
+}
+
 async function readGameShare(store: ClubStore, shareId: unknown): Promise<ReadGameShareResponse> {
-  const snapshot = readGameShareSnapshot(await readShare(store, 'game', shareId))
-  return snapshot ? { ok: true, ...snapshot } : { ok: false, reason: 'missing' }
+  const raw = await readShare(store, 'game', shareId)
+  const snapshot = readGameShareSnapshot(raw)
+  if (!snapshot) return { ok: false, reason: 'missing' }
+  const clubId = shareClubId(raw)
+  if (!clubId) return { ok: true, ...snapshot }
+  const live = await loadGame(store, `game/${clubId}/${snapshot.game.id}`)
+  if (!live || live.id !== snapshot.game.id) return { ok: false, reason: 'missing' }
+  return { ok: true, ...snapshot }
 }
 
 async function readClubShare(store: ClubStore, shareId: unknown): Promise<ReadClubShareResponse> {
-  const snapshot = readClubShareSnapshot(await readShare(store, 'club', shareId))
-  return snapshot ? { ok: true, ...snapshot } : { ok: false, reason: 'missing' }
+  const raw = await readShare(store, 'club', shareId)
+  const snapshot = readClubShareSnapshot(raw)
+  if (!snapshot) return { ok: false, reason: 'missing' }
+  const clubId = shareClubId(raw)
+  if (!clubId) return { ok: true, ...snapshot }
+  const club = await loadClub(store, clubId)
+  if (!club) return { ok: false, reason: 'missing' }
+  const liveIds = new Set(club.games.map((game) => game.id))
+  const games = snapshot.games.filter((game) => liveIds.has(game.id))
+  if (games.length === 0) return { ok: false, reason: 'missing' }
+  return { ok: true, ...snapshot, games }
 }
 
 export async function handleClubApiRequest(
